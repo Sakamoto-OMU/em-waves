@@ -1,0 +1,666 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>真空と誘電体の境界における電界 E と電束密度 D</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Hiragino Sans", "Noto Sans JP", sans-serif;
+      background-color: #0f172a;
+      color: #f8fafc;
+      display: flex;
+      flex-direction: column;
+      height: 100dvh;
+      overflow: hidden;
+    }
+    header {
+      background-color: #1e293b;
+      padding: 10px 16px;
+      border-bottom: 1px solid #334155;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    h1 {
+      font-size: 1rem;
+      font-weight: 600;
+      color: #e2e8f0;
+    }
+    .formula-badge {
+      background: #0f172a;
+      border: 1px solid #38bdf8;
+      color: #38bdf8;
+      padding: 3px 10px;
+      border-radius: 999px;
+      font-size: 0.84rem;
+      font-family: "Times New Roman", serif;
+    }
+    .controls {
+      background-color: #1e293b;
+      padding: 8px 16px;
+      border-bottom: 1px solid #334155;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+      font-size: 0.83rem;
+    }
+    .group {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      background: #0f172a;
+      padding: 4px 10px;
+      border-radius: 6px;
+      border: 1px solid #334155;
+    }
+    button {
+      background-color: #334155;
+      color: #f8fafc;
+      border: none;
+      padding: 5px 10px;
+      border-radius: 4px;
+      font-size: 0.8rem;
+      cursor: pointer;
+      transition: background 0.15s;
+    }
+    button:hover { background-color: #475569; }
+    button.active {
+      background-color: #0284c7;
+      font-weight: bold;
+    }
+    button.active-d {
+      background-color: #059669;
+      font-weight: bold;
+    }
+    input[type="range"] {
+      width: 105px;
+      accent-color: #38bdf8;
+    }
+    .val-label {
+      font-weight: bold;
+      color: #38bdf8;
+      min-width: 30px;
+      text-align: right;
+    }
+    #canvas-container {
+      flex: 1;
+      position: relative;
+      width: 100%;
+      height: 100%;
+      touch-action: none;
+    }
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+    .status-panel {
+      position: absolute;
+      bottom: 14px;
+      left: 14px;
+      background: rgba(15, 23, 42, 0.92);
+      border: 1px solid #475569;
+      border-radius: 8px;
+      padding: 10px 14px;
+      font-size: 0.83rem;
+      line-height: 1.6;
+      pointer-events: none;
+      max-width: 480px;
+    }
+    .highlight-e { color: #38bdf8; font-weight: bold; }
+    .highlight-d { color: #34d399; font-weight: bold; }
+    .hint-box {
+      position: absolute;
+      top: 12px;
+      right: 14px;
+      background: rgba(30, 41, 59, 0.85);
+      padding: 6px 10px;
+      border-radius: 6px;
+      font-size: 0.76rem;
+      color: #cbd5e1;
+      pointer-events: none;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>真空と誘電体の境界における電界 E と電束密度 D の比較</h1>
+    <div class="formula-badge">D = ε<sub>0</sub>ε<sub>r</sub> E ／ D<sub>1n</sub> = D<sub>2n</sub> , E<sub>1t</sub> = E<sub>2t</sub></div>
+  </header>
+
+  <div class="controls">
+    <div class="group">
+      <span>表示する場:</span>
+      <button id="btn-E" class="active" onclick="setFieldMode('E')">電界 E（電気力線）</button>
+      <button id="btn-D" onclick="setFieldMode('D')">電束密度 D（電束線）</button>
+    </div>
+
+    <div class="group">
+      <span>配置モデル:</span>
+      <button id="scen-point" class="active" onclick="setScenario('point')">点電荷＋平面境界</button>
+      <button id="scen-series" onclick="setScenario('series')">平行平板（直列）</button>
+      <button id="scen-parallel" onclick="setScenario('parallel')">平行平板（並列）</button>
+    </div>
+
+    <div class="group">
+      <span>誘電体の比誘電率 ε<sub>r</sub>:</span>
+      <input type="range" id="er2-slider" min="1" max="8" step="0.5" value="4" oninput="updatePermittivity()" />
+      <span class="val-label" id="er2-val">4.0</span>
+    </div>
+
+    <div class="group">
+      <label style="cursor:pointer; display:flex; align-items:center; gap:4px;">
+        <input type="checkbox" id="show-pol" checked onchange="draw()" />分極電荷（−）を表示
+      </label>
+    </div>
+  </div>
+
+  <div id="canvas-container">
+    <canvas id="simCanvas"></canvas>
+    <div class="hint-box" id="hint-box">真空中の点電荷 +q をドラッグして移動できます</div>
+    <div class="status-panel" id="status-panel"></div>
+  </div>
+
+  <script>
+    const canvas = document.getElementById('simCanvas');
+    const ctx = canvas.getContext('2d');
+    const container = document.getElementById('canvas-container');
+    const statusPanel = document.getElementById('status-panel');
+    const hintBox = document.getElementById('hint-box');
+
+    let fieldMode = 'E'; // 'E' | 'D'
+    let scenario = 'point'; // 'point' | 'series' | 'parallel'
+    const er1 = 1.0; // 媒質1は真空に固定
+    let er2 = 4.0;   // 媒質2（誘電体）の比誘電率
+
+    let chargePos = { x: 0, y: 0 };
+    let isDragging = false;
+    let dragOffset = { x: 0, y: 0 };
+    const CHARGE_R = 15;
+
+    function resize() {
+      const dpr = window.devicePixelRatio || 1;
+      const rect = container.getBoundingClientRect();
+      canvas.width = rect.width * dpr;
+      canvas.height = rect.height * dpr;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      if (chargePos.x === 0 && chargePos.y === 0) {
+        chargePos.x = rect.width * 0.34;
+        chargePos.y = rect.height * 0.5;
+      }
+      draw();
+    }
+    window.addEventListener('resize', resize);
+
+    function setFieldMode(m) {
+      fieldMode = m;
+      document.getElementById('btn-E').className = m === 'E' ? 'active' : '';
+      document.getElementById('btn-D').className = m === 'D' ? 'active-d' : '';
+      draw();
+    }
+
+    function setScenario(s) {
+      scenario = s;
+      document.getElementById('scen-point').className = s === 'point' ? 'active' : '';
+      document.getElementById('scen-series').className = s === 'series' ? 'active' : '';
+      document.getElementById('scen-parallel').className = s === 'parallel' ? 'active' : '';
+
+      if (s === 'point') {
+        hintBox.textContent = '真空中の点電荷 +q をドラッグして移動できます';
+      } else {
+        hintBox.textContent = 'スライダーで誘電体の比誘電率 εr を変えて線の密度を比較してください';
+      }
+      draw();
+    }
+
+    function updatePermittivity() {
+      er2 = parseFloat(document.getElementById('er2-slider').value);
+      document.getElementById('er2-val').textContent = er2.toFixed(1);
+      draw();
+    }
+
+    function drawArrow(x, y, angle, size, color) {
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      ctx.moveTo(x + size * 0.55 * Math.cos(angle), y + size * 0.55 * Math.sin(angle));
+      ctx.lineTo(x - size * 0.65 * Math.cos(angle - Math.PI / 5), y - size * 0.65 * Math.sin(angle - Math.PI / 5));
+      ctx.lineTo(x - size * 0.65 * Math.cos(angle + Math.PI / 5), y - size * 0.65 * Math.sin(angle + Math.PI / 5));
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    // 鏡像法による方向ベクトル（媒質1は真空 er1 = 1）
+    function getVectorDir(x, y, bx, qx, qy) {
+      const dx1 = x - qx;
+      const dy1 = y - qy;
+      const r1_2 = dx1 * dx1 + dy1 * dy1;
+      const r1 = Math.sqrt(r1_2);
+      if (r1 < 3) return { vx: 0, vy: 0 };
+
+      if (x < bx) {
+        const qImg = (er1 - er2) / (er1 + er2);
+        const ix = 2 * bx - qx;
+        const dx2 = x - ix;
+        const dy2 = y - qy;
+        const r2_2 = dx2 * dx2 + dy2 * dy2;
+        const r2 = Math.sqrt(r2_2);
+
+        const vx = dx1 / (r1_2 * r1) + qImg * dx2 / (r2_2 * r2);
+        const vy = dy1 / (r1_2 * r1) + qImg * dy2 / (r2_2 * r2);
+        return { vx, vy };
+      } else {
+        return { vx: dx1 / (r1_2 * r1), vy: dy1 / (r1_2 * r1) };
+      }
+    }
+
+    function traceMasterStreamline(angle, bx, qx, qy, w, h) {
+      let x = qx + (CHARGE_R * 0.65) * Math.cos(angle);
+      let y = qy + (CHARGE_R * 0.65) * Math.sin(angle);
+
+      const seg1 = [{ x, y }];
+      const seg2 = [];
+      let crossed = false;
+      let crossPoint = null;
+      const ds = 3.0;
+
+      for (let step = 0; step < 1100; step++) {
+        const prevX = x;
+        const prevY = y;
+
+        const f1 = getVectorDir(x, y, bx, qx, qy);
+        const m1 = Math.hypot(f1.vx, f1.vy);
+        if (m1 === 0) break;
+
+        const ux1 = f1.vx / m1;
+        const uy1 = f1.vy / m1;
+        const f2 = getVectorDir(x + 0.5 * ds * ux1, y + 0.5 * ds * uy1, bx, qx, qy);
+        const m2 = Math.hypot(f2.vx, f2.vy);
+        if (m2 === 0) break;
+
+        x += ds * (f2.vx / m2);
+        y += ds * (f2.vy / m2);
+
+        if (!crossed && prevX < bx && x >= bx) {
+          const t = (bx - prevX) / (x - prevX);
+          const cy = prevY + t * (y - prevY);
+          crossPoint = { x: bx, y: cy };
+          seg1.push(crossPoint);
+          seg2.push(crossPoint);
+          crossed = true;
+        }
+
+        if (!crossed) {
+          seg1.push({ x, y });
+        } else {
+          seg2.push({ x, y });
+        }
+
+        if (x < -50 || x > w + 50 || y < -50 || y > h + 50) break;
+      }
+
+      return { seg1, seg2, crossed, crossPoint };
+    }
+
+    function drawPolylineWithArrows(pts, arrowsOut) {
+      if (pts.length < 2) return;
+      ctx.beginPath();
+      ctx.moveTo(pts[0].x, pts[0].y);
+      for (let i = 1; i < pts.length; i++) {
+        ctx.lineTo(pts[i].x, pts[i].y);
+      }
+      ctx.stroke();
+
+      if (pts.length > 18) {
+        const idx = Math.floor(pts.length * 0.45);
+        if (idx < pts.length - 1) {
+          const a = Math.atan2(pts[idx + 1].y - pts[idx].y, pts[idx + 1].x - pts[idx].x);
+          arrowsOut.push({ x: pts[idx].x, y: pts[idx].y, angle: a });
+        }
+      }
+    }
+
+    // ==========================================
+    // 1. 点電荷（真空中）＋ 平面誘電体境界
+    // ==========================================
+    function drawPointScenario(w, h) {
+      const bx = w / 2;
+
+      // 背景塗り分け（左：真空、右：誘電体）
+      ctx.fillStyle = 'rgba(56, 189, 248, 0.03)';
+      ctx.fillRect(0, 0, bx, h);
+      ctx.fillStyle = `rgba(16, 185, 129, ${0.03 + (er2 - 1) * 0.032})`;
+      ctx.fillRect(bx, 0, w - bx, h);
+
+      // 境界線
+      ctx.strokeStyle = '#94a3b8';
+      ctx.lineWidth = 2;
+      ctx.setLineDash([6, 4]);
+      ctx.beginPath();
+      ctx.moveTo(bx, 0);
+      ctx.lineTo(bx, h);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // 媒質ラベル
+      ctx.fillStyle = '#cbd5e1';
+      ctx.font = 'bold 14px sans-serif';
+      ctx.textAlign = 'left';
+      ctx.fillText('真空 (εr = 1.0)', 18, 28);
+      ctx.fillText(`誘電体 (εr = ${er2.toFixed(1)})`, bx + 18, 28);
+
+      chargePos.x = Math.max(40, Math.min(bx - 28, chargePos.x));
+      chargePos.y = Math.max(45, Math.min(h - 45, chargePos.y));
+
+      // 境界上の負の分極電荷（−）の可視化
+      if (document.getElementById('show-pol').checked && er2 > 1.05) {
+        const density = Math.min(1, (er2 - 1) / 5);
+        const stepY = 26;
+        for (let y = 40; y < h - 30; y += stepY) {
+          const dy = y - chargePos.y;
+          const dx = bx - chargePos.x;
+          const dist = Math.hypot(dx, dy);
+          const strength = Math.pow(dx / dist, 2) * density;
+          if (strength < 0.12) continue;
+
+          ctx.fillStyle = `rgba(96, 165, 250, ${0.3 + strength * 0.7})`;
+          ctx.font = 'bold 13px sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText('−', bx - 9, y);
+        }
+      }
+
+      // 真空側(er1=1)は常に24本、誘電体側は Dなら24本、Eなら 24/er2 本
+      const TOTAL_LINES = 24;
+      const lineColor = fieldMode === 'E' ? '#38bdf8' : '#34d399';
+      ctx.strokeStyle = lineColor;
+      ctx.lineWidth = 1.65;
+
+      const arrows = [];
+      const terminatedMarkers = [];
+      const target2 = fieldMode === 'D' ? TOTAL_LINES : Math.max(3, Math.round(TOTAL_LINES / er2));
+
+      for (let i = 0; i < TOTAL_LINES; i++) {
+        const angle = (2 * Math.PI * (i + 0.5)) / TOTAL_LINES;
+        const { seg1, seg2, crossed, crossPoint } = traceMasterStreamline(angle, bx, chargePos.x, chargePos.y, w, h);
+
+        // 真空側はすべての線を描画
+        drawPolylineWithArrows(seg1, arrows);
+
+        if (crossed && crossPoint) {
+          const keepIn2 = Math.floor(((i + 1) * target2) / TOTAL_LINES) > Math.floor((i * target2) / TOTAL_LINES);
+          if (keepIn2) {
+            drawPolylineWithArrows(seg2, arrows);
+          } else {
+            // 境界上の負分極電荷で電気力線が終端するマーカー
+            terminatedMarkers.push({ x: crossPoint.x, y: crossPoint.y });
+          }
+        }
+      }
+
+      for (const a of arrows) {
+        drawArrow(a.x, a.y, a.angle, 7.5, lineColor);
+      }
+
+      for (const m of terminatedMarkers) {
+        ctx.beginPath();
+        ctx.arc(m.x, m.y, 3.2, 0, Math.PI * 2);
+        ctx.fillStyle = '#60a5fa';
+        ctx.fill();
+      }
+
+      // 点電荷の描画
+      ctx.beginPath();
+      ctx.arc(chargePos.x, chargePos.y, CHARGE_R, 0, Math.PI * 2);
+      ctx.fillStyle = '#ef4444';
+      ctx.fill();
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = '#ffffff';
+      ctx.stroke();
+      ctx.fillStyle = '#ffffff';
+      ctx.font = 'bold 12px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('+q', chargePos.x, chargePos.y);
+    }
+
+    // ==========================================
+    // 2. 平行平板コンデンサ（直列・並列配置）
+    // ==========================================
+    function drawCapacitorScenario(w, h) {
+      const padX = Math.max(60, w * 0.16);
+      const topY = 75;
+      const botY = h - 95;
+      const plateW = w - padX * 2;
+      const midX = w / 2;
+      const midY = (topY + botY) / 2;
+
+      const lineColor = fieldMode === 'E' ? '#38bdf8' : '#34d399';
+      ctx.strokeStyle = lineColor;
+      ctx.lineWidth = 1.8;
+
+      if (scenario === 'series') {
+        // 上半分：真空 (er=1)、下半分：誘電体 (er2)
+        ctx.fillStyle = 'rgba(56, 189, 248, 0.03)';
+        ctx.fillRect(padX, topY, plateW, midY - topY);
+        ctx.fillStyle = `rgba(16, 185, 129, ${0.04 + (er2 - 1) * 0.032})`;
+        ctx.fillRect(padX, midY, plateW, botY - midY);
+
+        ctx.save();
+        ctx.strokeStyle = '#94a3b8';
+        ctx.setLineDash([6, 4]);
+        ctx.beginPath();
+        ctx.moveTo(padX, midY);
+        ctx.lineTo(padX + plateW, midY);
+        ctx.stroke();
+        ctx.restore();
+
+        ctx.fillStyle = '#cbd5e1';
+        ctx.font = 'bold 13px sans-serif';
+        ctx.textAlign = 'left';
+        ctx.fillText('真空 (εr = 1.0)', padX + 12, topY + 24);
+        ctx.fillText(`誘電体 (εr = ${er2.toFixed(1)})`, padX + 12, midY + 24);
+
+        const baseLines = Math.max(10, Math.floor(plateW / 38));
+        const n1 = baseLines;
+        const n2 = fieldMode === 'D' ? baseLines : Math.max(2, Math.round(baseLines / er2));
+
+        for (let i = 0; i < n1; i++) {
+          const x = padX + (plateW * (i + 0.5)) / n1;
+          ctx.beginPath();
+          ctx.moveTo(x, topY);
+          ctx.lineTo(x, midY);
+          ctx.stroke();
+          drawArrow(x, (topY + midY) / 2, Math.PI / 2, 7, lineColor);
+        }
+        for (let i = 0; i < n2; i++) {
+          const x = padX + (plateW * (i + 0.5)) / n2;
+          ctx.beginPath();
+          ctx.moveTo(x, midY);
+          ctx.lineTo(x, botY);
+          ctx.stroke();
+          drawArrow(x, (midY + botY) / 2, Math.PI / 2, 7, lineColor);
+        }
+
+        if (document.getElementById('show-pol').checked && er2 > 1.05) {
+          ctx.fillStyle = '#60a5fa';
+          ctx.font = 'bold 13px sans-serif';
+          ctx.textAlign = 'center';
+          for (let i = 0; i < baseLines; i++) {
+            const x = padX + (plateW * (i + 0.5)) / baseLines;
+            ctx.fillText('−', x, midY - 8);
+          }
+        }
+      } else {
+        // 並列配置（左：真空、右：誘電体、電圧V一定 → E1 = E2 = V/d）
+        ctx.fillStyle = 'rgba(56, 189, 248, 0.03)';
+        ctx.fillRect(padX, topY, midX - padX, botY - topY);
+        ctx.fillStyle = `rgba(16, 185, 129, ${0.04 + (er2 - 1) * 0.032})`;
+        ctx.fillRect(midX, topY, padX + plateW - midX, botY - topY);
+
+        ctx.save();
+        ctx.strokeStyle = '#94a3b8';
+        ctx.setLineDash([6, 4]);
+        ctx.beginPath();
+        ctx.moveTo(midX, topY);
+        ctx.lineTo(midX, botY);
+        ctx.stroke();
+        ctx.restore();
+
+        ctx.fillStyle = '#cbd5e1';
+        ctx.font = 'bold 13px sans-serif';
+        ctx.textAlign = 'left';
+        ctx.fillText('真空 (εr = 1.0)', padX + 12, topY + 24);
+        ctx.fillText(`誘電体 (εr = ${er2.toFixed(1)})`, midX + 12, topY + 24);
+
+        const halfW = plateW / 2;
+        const baseHalf = Math.max(5, Math.floor(halfW / 46));
+        const n1 = baseHalf;
+        const n2 = fieldMode === 'E' ? baseHalf : Math.min(24, Math.round(baseHalf * er2));
+
+        for (let i = 0; i < n1; i++) {
+          const x = padX + (halfW * (i + 0.5)) / n1;
+          ctx.beginPath();
+          ctx.moveTo(x, topY);
+          ctx.lineTo(x, botY);
+          ctx.stroke();
+          drawArrow(x, midY, Math.PI / 2, 7, lineColor);
+        }
+        for (let i = 0; i < n2; i++) {
+          const x = midX + (halfW * (i + 0.5)) / n2;
+          ctx.beginPath();
+          ctx.moveTo(x, topY);
+          ctx.lineTo(x, botY);
+          ctx.stroke();
+          drawArrow(x, midY, Math.PI / 2, 7, lineColor);
+        }
+
+        // 誘電体側の上下電極付近の分極電荷（誘電分極による束縛電荷）を表示
+        if (document.getElementById('show-pol').checked && er2 > 1.05) {
+          const polCount = Math.min(18, Math.round(baseHalf * (er2 - 1)));
+          ctx.font = 'bold 12px sans-serif';
+          ctx.textAlign = 'center';
+          for (let i = 0; i < polCount; i++) {
+            const x = midX + (halfW * (i + 0.5)) / polCount;
+            ctx.fillStyle = '#60a5fa';
+            ctx.fillText('−', x, topY + 10);
+            ctx.fillStyle = '#f87171';
+            ctx.fillText('＋', x, botY - 10);
+          }
+        }
+      }
+
+      ctx.fillStyle = '#ef4444';
+      ctx.fillRect(padX - 10, topY - 12, plateW + 20, 12);
+      ctx.fillStyle = '#3b82f6';
+      ctx.fillRect(padX - 10, botY, plateW + 20, 12);
+
+      ctx.fillStyle = '#fff';
+      ctx.font = 'bold 11px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('上部電極（＋真電荷）', w / 2, topY - 6);
+      ctx.fillText('下部電極（−真電荷）', w / 2, botY + 6);
+    }
+
+    function updateStatus() {
+      if (scenario === 'point') {
+        if (fieldMode === 'E') {
+          statusPanel.innerHTML = `
+            <div>現在表示：<span class="highlight-e">電界 E（電気力線）</span></div>
+            <div>誘電体境界に現れる<strong>負の分極電荷（−）</strong>に電気力線の一部が吸い込まれるため、誘電体内では<strong>線が途切れて本数が 1/ε<sub>r</sub> に減り、斜め入射線は屈折</strong>します。</div>
+          `;
+        } else {
+          statusPanel.innerHTML = `
+            <div>現在表示：<span class="highlight-d">電束密度 D（電束線）</span></div>
+            <div>分極電荷の影響が打ち消されるため、誘電率 ε<sub>r</sub> を変えても<strong>境界で1本も途切れず連続的につながります</strong>（真電荷 +q のみから湧き出す）。</div>
+          `;
+        }
+      } else if (scenario === 'series') {
+        if (fieldMode === 'E') {
+          statusPanel.innerHTML = `
+            <div>直列配置・<span class="highlight-e">電界 E</span>：境界の分極電荷により誘電体内の電界が弱まり、<strong>E<sub>誘電体</sub> = E<sub>真空</sub> / ε<sub>r</sub></strong>（境界で線が途切れる）。</div>
+          `;
+        } else {
+          statusPanel.innerHTML = `
+            <div>直列配置・<span class="highlight-d">電束密度 D</span>：境界条件 <strong>D<sub>1n</sub> = D<sub>2n</sub></strong> により、真空と誘電体で<strong>電束線の本数（密度）が完全に一致</strong>します。</div>
+          `;
+        }
+      } else {
+        if (fieldMode === 'E') {
+          statusPanel.innerHTML = `
+            <div>並列配置・<span class="highlight-e">電界 E</span>：共通の電極間で電圧 V が等しく（<strong>E = V/d</strong>、接線成分 <strong>E<sub>1t</sub> = E<sub>2t</sub></strong>）、真空と誘電体で電界の密度は変わりません。</div>
+          `;
+        } else {
+          statusPanel.innerHTML = `
+            <div>並列配置・<span class="highlight-d">電束密度 D</span>：誘電体内の分極電荷を打ち消して電圧 V を保つため、誘電体側の電極に <strong>ε<sub>r</sub> 倍の真電荷</strong>が集まり、電束線が密になります（<strong>D = ε<sub>0</sub>ε<sub>r</sub>E</strong>）。</div>
+          `;
+        }
+      }
+    }
+
+    function draw() {
+      const w = container.clientWidth;
+      const h = container.clientHeight;
+      ctx.clearRect(0, 0, w, h);
+
+      if (scenario === 'point') {
+        drawPointScenario(w, h);
+      } else {
+        drawCapacitorScenario(w, h);
+      }
+      updateStatus();
+    }
+
+    function getPos(e) {
+      const rect = canvas.getBoundingClientRect();
+      const cx = e.touches ? e.touches[0].clientX : e.clientX;
+      const cy = e.touches ? e.touches[0].clientY : e.clientY;
+      return { x: cx - rect.left, y: cy - rect.top };
+    }
+
+    function onDown(e) {
+      if (scenario !== 'point') return;
+      const pos = getPos(e);
+      if (Math.hypot(pos.x - chargePos.x, pos.y - chargePos.y) <= CHARGE_R + 12) {
+        isDragging = true;
+        dragOffset = { x: pos.x - chargePos.x, y: pos.y - chargePos.y };
+      }
+    }
+
+    function onMove(e) {
+      if (!isDragging) return;
+      e.preventDefault();
+      const pos = getPos(e);
+      chargePos.x = pos.x - dragOffset.x;
+      chargePos.y = pos.y - dragOffset.y;
+      draw();
+    }
+
+    function onUp() {
+      isDragging = false;
+    }
+
+    canvas.addEventListener('mousedown', onDown);
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+
+    canvas.addEventListener('touchstart', onDown, { passive: false });
+    window.addEventListener('touchmove', onMove, { passive: false });
+    window.addEventListener('touchend', onUp);
+
+    resize();
+  </script>
+</body>
+</html>
