@@ -356,3 +356,212 @@
           const sx = c.x + (CHARGE_R * 0.7) * Math.cos(angle);
           const sy = c.y + (CHARGE_R * 0.7) * Math.sin(angle);
           const { pts, hitCharge } = traceLine(sx, sy, -1, w, h, c);
+          // 正電荷に接続済みの線は重複するため除外
+          if (!hitCharge || hitCharge.q < 0) {
+            // 向きを正→負（電場方向）に揃えるため配列を反転
+            allLines.push(pts.reverse());
+          }
+        }
+      }
+
+      // 電気力線の描画・矢印配置・閉曲面Sとの交差判定
+      ctx.strokeStyle = '#38bdf8';
+      ctx.lineWidth = 1.6;
+
+      for (const pts of allLines) {
+        if (pts.length < 2) continue;
+
+        ctx.beginPath();
+        ctx.moveTo(pts[0].x, pts[0].y);
+        let prevInside = isInsideSurface(pts[0].x, pts[0].y);
+
+        for (let k = 1; k < pts.length; k++) {
+          const p0 = pts[k - 1];
+          const p1 = pts[k];
+          ctx.lineTo(p1.x, p1.y);
+
+          const currInside = isInsideSurface(p1.x, p1.y);
+          if (prevInside !== currInside) {
+            const mx = (p0.x + p1.x) / 2;
+            const my = (p0.y + p1.y) / 2;
+            const goingOut = prevInside; // ptsは常に電場方向（正→負）に並んでいる
+            if (goingOut) outCrossings++;
+            else inCrossings++;
+            crossings.push({ x: mx, y: my, out: goingOut });
+          }
+          prevInside = currInside;
+        }
+        ctx.stroke();
+
+        // 線の中点付近に矢印を配置（対称性を保つためステップ割合で配置）
+        const midIdx = Math.floor(pts.length * 0.35);
+        if (midIdx > 0 && midIdx < pts.length - 1) {
+          const a = Math.atan2(pts[midIdx + 1].y - pts[midIdx].y, pts[midIdx + 1].x - pts[midIdx].x);
+          lineArrows.push({ x: pts[midIdx].x, y: pts[midIdx].y, angle: a });
+        }
+        if (pts.length > 160) {
+          const idx2 = Math.floor(pts.length * 0.75);
+          if (idx2 < pts.length - 1) {
+            const a2 = Math.atan2(pts[idx2 + 1].y - pts[idx2].y, pts[idx2 + 1].x - pts[idx2].x);
+            lineArrows.push({ x: pts[idx2].x, y: pts[idx2].y, angle: a2 });
+          }
+        }
+      }
+
+      for (const arr of lineArrows) {
+        drawArrow(arr.x, arr.y, arr.angle, 8, '#38bdf8');
+      }
+
+      // 3. 閉曲面 S の境界線（破線）と外向き法線ベクトル n
+      ctx.beginPath();
+      for (let i = 0; i <= segs; i++) {
+        const theta = (2 * Math.PI * i) / segs;
+        const r = getSurfaceRadiusAt(theta);
+        const x = surface.x + r * Math.cos(theta);
+        const y = surface.y + r * Math.sin(theta);
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      ctx.closePath();
+      ctx.strokeStyle = '#facc15';
+      ctx.lineWidth = 2.4;
+      ctx.setLineDash([8, 6]);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      ctx.fillStyle = '#facc15';
+      ctx.font = 'italic bold 16px "Times New Roman", serif';
+      const labelTheta = -Math.PI / 4;
+      const labelR = getSurfaceRadiusAt(labelTheta) + 14;
+      ctx.fillText('S', surface.x + labelR * Math.cos(labelTheta), surface.y + labelR * Math.sin(labelTheta));
+
+      if (document.getElementById('show-normals').checked) {
+        const nCount = 12;
+        ctx.strokeStyle = 'rgba(250, 204, 21, 0.75)';
+        ctx.lineWidth = 1.5;
+        for (let i = 0; i < nCount; i++) {
+          const theta = (2 * Math.PI * i) / nCount;
+          const dTheta = 0.01;
+          const r1 = getSurfaceRadiusAt(theta - dTheta);
+          const r2 = getSurfaceRadiusAt(theta + dTheta);
+          const x1 = surface.x + r1 * Math.cos(theta - dTheta);
+          const y1 = surface.y + r1 * Math.sin(theta - dTheta);
+          const x2 = surface.x + r2 * Math.cos(theta + dTheta);
+          const y2 = surface.y + r2 * Math.sin(theta + dTheta);
+
+          const tx = x2 - x1;
+          const ty = y2 - y1;
+          const len = Math.hypot(tx, ty);
+          const nx = ty / len;
+          const ny = -tx / len;
+
+          const r0 = getSurfaceRadiusAt(theta);
+          const px = surface.x + r0 * Math.cos(theta);
+          const py = surface.y + r0 * Math.sin(theta);
+          const ex = px + nx * 22;
+          const ey = py + ny * 22;
+
+          ctx.beginPath();
+          ctx.moveTo(px, py);
+          ctx.lineTo(ex, ey);
+          ctx.stroke();
+          drawArrow(ex, ey, Math.atan2(ny, nx), 6, 'rgba(250, 204, 21, 0.85)');
+        }
+      }
+
+      // 4. 貫通点のハイライト表示
+      for (const pt of crossings) {
+        ctx.beginPath();
+        ctx.arc(pt.x, pt.y, 4.5, 0, Math.PI * 2);
+        ctx.fillStyle = pt.out ? '#4ade80' : '#f87171';
+        ctx.fill();
+        ctx.strokeStyle = '#0f172a';
+        ctx.lineWidth = 1.2;
+        ctx.stroke();
+      }
+
+      // 5. 点電荷の描画
+      let qInside = 0;
+      for (const c of charges) {
+        const inside = isInsideSurface(c.x, c.y);
+        if (inside) qInside += c.q;
+
+        ctx.beginPath();
+        ctx.arc(c.x, c.y, CHARGE_R, 0, Math.PI * 2);
+        ctx.fillStyle = c.q > 0 ? '#ef4444' : '#3b82f6';
+        ctx.fill();
+        ctx.lineWidth = inside ? 2.5 : 1.5;
+        ctx.strokeStyle = inside ? '#ffffff' : '#94a3b8';
+        ctx.stroke();
+
+        ctx.fillStyle = '#ffffff';
+        ctx.font = 'bold 12px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(c.q > 0 ? `+${c.q}q` : `${c.q}q`, c.x, c.y);
+      }
+
+      // 6. 数値カウンター
+      const netFlux = outCrossings - inCrossings;
+      statusPanel.innerHTML = `
+        <div>閉曲面 <i>S</i> 内の総電荷 <i>Q</i><sub>in</sub> : <strong>${qInside > 0 ? '+' + qInside : qInside} q</strong></div>
+        <div>貫通本数： <span class="out-dot">外向き +${outCrossings}</span> ／ <span class="in-dot">内向き -${inCrossings}</span></div>
+        <div>正味の貫通本数（面積分値）: <strong>${netFlux > 0 ? '+' + netFlux : netFlux} 本</strong>（= ${qInside} × ${LINES_PER_Q}本）</div>
+      `;
+    }
+
+    function getPos(e) {
+      const rect = canvas.getBoundingClientRect();
+      const cx = e.touches ? e.touches[0].clientX : e.clientX;
+      const cy = e.touches ? e.touches[0].clientY : e.clientY;
+      return { x: cx - rect.left, y: cy - rect.top };
+    }
+
+    function onDown(e) {
+      const pos = getPos(e);
+      for (let i = charges.length - 1; i >= 0; i--) {
+        if (Math.hypot(pos.x - charges[i].x, pos.y - charges[i].y) <= CHARGE_R + 8) {
+          dragTarget = charges[i];
+          dragOffset = { x: pos.x - charges[i].x, y: pos.y - charges[i].y };
+          return;
+        }
+      }
+      const dx = pos.x - surface.x;
+      const dy = pos.y - surface.y;
+      const rAtAngle = getSurfaceRadiusAt(Math.atan2(dy, dx));
+      if (Math.hypot(dx, dy) <= rAtAngle + 15) {
+        dragTarget = 'surface';
+        dragOffset = { x: dx, y: dy };
+      }
+    }
+
+    function onMove(e) {
+      if (!dragTarget) return;
+      e.preventDefault();
+      const pos = getPos(e);
+      if (dragTarget === 'surface') {
+        surface.x = pos.x - dragOffset.x;
+        surface.y = pos.y - dragOffset.y;
+      } else {
+        dragTarget.x = pos.x - dragOffset.x;
+        dragTarget.y = pos.y - dragOffset.y;
+      }
+      draw();
+    }
+
+    function onUp() {
+      dragTarget = null;
+    }
+
+    canvas.addEventListener('mousedown', onDown);
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+
+    canvas.addEventListener('touchstart', onDown, { passive: false });
+    window.addEventListener('touchmove', onMove, { passive: false });
+    window.addEventListener('touchend', onUp);
+
+    resize();
+  </script>
+</body>
+</html>
