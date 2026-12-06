@@ -1,0 +1,479 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>誘電分極のミクロとマクロ：分極電荷と内部電界の変化</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Hiragino Sans", "Noto Sans JP", sans-serif;
+      background-color: #0f172a;
+      color: #f8fafc;
+      display: flex;
+      flex-direction: column;
+      height: 100dvh;
+      overflow: hidden;
+    }
+    header {
+      background-color: #1e293b;
+      padding: 10px 16px;
+      border-bottom: 1px solid #334155;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    h1 {
+      font-size: 1rem;
+      font-weight: 600;
+      color: #e2e8f0;
+    }
+    .formula-badge {
+      background: #0f172a;
+      border: 1px solid #38bdf8;
+      color: #38bdf8;
+      padding: 3px 10px;
+      border-radius: 999px;
+      font-size: 0.84rem;
+      font-family: "Times New Roman", serif;
+    }
+    .controls {
+      background-color: #1e293b;
+      padding: 8px 16px;
+      border-bottom: 1px solid #334155;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+      font-size: 0.83rem;
+    }
+    .group {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      background: #0f172a;
+      padding: 4px 10px;
+      border-radius: 6px;
+      border: 1px solid #334155;
+    }
+    button {
+      background-color: #334155;
+      color: #f8fafc;
+      border: none;
+      padding: 4px 9px;
+      border-radius: 4px;
+      font-size: 0.78rem;
+      cursor: pointer;
+    }
+    button:hover { background-color: #475569; }
+    input[type="range"] {
+      width: 120px;
+      accent-color: #38bdf8;
+    }
+    .val-label {
+      font-weight: bold;
+      color: #38bdf8;
+      min-width: 32px;
+      text-align: right;
+    }
+    label {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      cursor: pointer;
+    }
+    input[type="checkbox"] {
+      accent-color: #38bdf8;
+      width: 15px;
+      height: 15px;
+    }
+    #canvas-container {
+      flex: 1;
+      position: relative;
+      width: 100%;
+      height: 100%;
+    }
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+    .status-panel {
+      position: absolute;
+      bottom: 12px;
+      left: 14px;
+      right: 14px;
+      background: rgba(15, 23, 42, 0.92);
+      border: 1px solid #475569;
+      border-radius: 8px;
+      padding: 10px 14px;
+      font-size: 0.82rem;
+      line-height: 1.55;
+      pointer-events: none;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+    }
+    .c-e0 { color: #38bdf8; font-weight: bold; }
+    .c-ep { color: #fb923c; font-weight: bold; }
+    .c-enet { color: #4ade80; font-weight: bold; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>誘電分極のミクロとマクロ：双極子配列と内部電界の弱まり</h1>
+    <div class="formula-badge">E = E<sub>0</sub> − P/ε<sub>0</sub> = E<sub>0</sub> / ε<sub>r</sub> （σ<sub>p</sub> = P = (1 − 1/ε<sub>r</sub>)σ）</div>
+  </header>
+
+  <div class="controls">
+    <div class="group">
+      <span>比誘電率 ε<sub>r</sub>（分極度合い）:</span>
+      <input type="range" id="er-slider" min="1" max="6" step="0.2" value="2.5" oninput="updateEr(this.value)" />
+      <span class="val-label" id="er-val">2.5</span>
+      <button onclick="setEr(1.0)">真空 (1.0)</button>
+      <button onclick="setEr(2.2)">ポリエチレン (2.2)</button>
+      <button onclick="setEr(4.0)">ガラス (4.0)</button>
+      <button onclick="setEr(6.0)">高誘電体 (6.0)</button>
+    </div>
+
+    <div class="group">
+      <label><input type="checkbox" id="show-cancel" checked onchange="draw()" />内部の電荷相殺を表示</label>
+      <label><input type="checkbox" id="show-lines" checked onchange="draw()" />電気力線を表示</label>
+      <label><input type="checkbox" id="show-vecs" checked onchange="draw()" />電界ベクトル分解 (E<sub>0</sub>, E<sub>p</sub>, E)</label>
+    </div>
+  </div>
+
+  <div id="canvas-container">
+    <canvas id="simCanvas"></canvas>
+    <div class="status-panel" id="status-panel"></div>
+  </div>
+
+  <script>
+    const canvas = document.getElementById('simCanvas');
+    const ctx = canvas.getContext('2d');
+    const container = document.getElementById('canvas-container');
+    const statusPanel = document.getElementById('status-panel');
+
+    let er = 2.5;
+
+    function resize() {
+      const dpr = window.devicePixelRatio || 1;
+      const rect = container.getBoundingClientRect();
+      canvas.width = rect.width * dpr;
+      canvas.height = rect.height * dpr;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      draw();
+    }
+    window.addEventListener('resize', resize);
+
+    function setEr(val) {
+      er = val;
+      document.getElementById('er-slider').value = val;
+      document.getElementById('er-val').textContent = val.toFixed(1);
+      draw();
+    }
+
+    function updateEr(val) {
+      er = parseFloat(val);
+      document.getElementById('er-val').textContent = er.toFixed(1);
+      draw();
+    }
+
+    function drawArrow(x1, y1, x2, y2, color, lineWidth = 2, headSize = 7) {
+      const dx = x2 - x1;
+      const dy = y2 - y1;
+      const len = Math.hypot(dx, dy);
+      if (len < 2) return;
+      const angle = Math.atan2(dy, dx);
+
+      ctx.strokeStyle = color;
+      ctx.fillStyle = color;
+      ctx.lineWidth = lineWidth;
+
+      ctx.beginPath();
+      ctx.moveTo(x1, y1);
+      ctx.lineTo(x2, y2);
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.moveTo(x2, y2);
+      ctx.lineTo(x2 - headSize * Math.cos(angle - Math.PI / 5), y2 - headSize * Math.sin(angle - Math.PI / 5));
+      ctx.lineTo(x2 - headSize * Math.cos(angle + Math.PI / 5), y2 - headSize * Math.sin(angle + Math.PI / 5));
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    function draw() {
+      const w = container.clientWidth;
+      const h = container.clientHeight;
+      ctx.clearRect(0, 0, w, h);
+
+      // レイアウト計算（下部ステータスバーのスペースを確保）
+      const topMargin = 42;
+      const bottomMargin = 105;
+      const simH = Math.max(220, h - topMargin - bottomMargin);
+      const centerY = topMargin + simH * 0.45;
+
+      const plateGap = Math.min(w * 0.78, 760);
+      const leftPlateX = (w - plateGap) / 2;
+      const rightPlateX = leftPlateX + plateGap;
+      const boxH = Math.min(simH * 0.68, 280);
+      const boxTop = centerY - boxH / 2;
+      const boxBot = centerY + boxH / 2;
+
+      // 誘電体ブロックの左右端
+      const dielW = plateGap * 0.56;
+      const dielLeft = (w - dielW) / 2;
+      const dielRight = dielLeft + dielW;
+
+      // 分極率パラメータ: chi / (1 + chi) = 1 - 1/er （0 ～ 0.833）
+      const polFactor = 1 - 1 / er;
+
+      // 1. 左右の金属電極プレート（真電荷 ±σ は一定）
+      ctx.fillStyle = '#ef4444';
+      ctx.fillRect(leftPlateX - 14, boxTop - 10, 14, boxH + 20);
+      ctx.fillStyle = '#3b82f6';
+      ctx.fillRect(rightPlateX, boxTop - 10, 14, boxH + 20);
+
+      // 電極ラベルと真電荷記号
+      ctx.fillStyle = '#fca5a5';
+      ctx.font = 'bold 12px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('電極 (+σ)', leftPlateX - 7, boxTop - 20);
+      ctx.fillStyle = '#93c5fd';
+      ctx.fillText('電極 (−σ)', rightPlateX + 7, boxTop - 20);
+
+      const nPlateCharges = 8;
+      ctx.font = 'bold 13px sans-serif';
+      ctx.textBaseline = 'middle';
+      for (let i = 0; i < nPlateCharges; i++) {
+        const py = boxTop + (boxH * (i + 0.5)) / nPlateCharges;
+        ctx.fillStyle = '#ffffff';
+        ctx.fillText('+', leftPlateX - 7, py);
+        ctx.fillText('−', rightPlateX + 7, py);
+      }
+
+      // 2. 誘電体ブロックの背景
+      ctx.fillStyle = `rgba(16, 185, 129, ${0.06 + polFactor * 0.14})`;
+      ctx.fillRect(dielLeft, boxTop, dielW, boxH);
+      ctx.strokeStyle = '#34d399';
+      ctx.lineWidth = 1.8;
+      ctx.strokeRect(dielLeft, boxTop, dielW, boxH);
+
+      ctx.fillStyle = '#6ee7b7';
+      ctx.font = 'bold 13px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'alphabetic';
+      ctx.fillText(`誘電体（比誘電率 εr = ${er.toFixed(1)}）`, w / 2, boxTop - 12);
+
+      // 3. マクロな電気力線（真空中は密、誘電体内は 1/er に減少）
+      if (document.getElementById('show-lines').checked) {
+        const totalLines = 12;
+        const innerLines = Math.max(2, Math.round(totalLines / er));
+
+        ctx.strokeStyle = 'rgba(56, 189, 248, 0.45)';
+        ctx.lineWidth = 1.5;
+
+        for (let i = 0; i < totalLines; i++) {
+          const ly = boxTop + (boxH * (i + 0.5)) / totalLines;
+          const passThrough = Math.floor(((i + 1) * innerLines) / totalLines) > Math.floor((i * innerLines) / totalLines);
+
+          // 左の真空領域（全本数）
+          ctx.beginPath();
+          ctx.moveTo(leftPlateX, ly);
+          ctx.lineTo(dielLeft, ly);
+          ctx.stroke();
+
+          if (passThrough) {
+            // 誘電体内部を貫通する線
+            ctx.beginPath();
+            ctx.moveTo(dielLeft, ly);
+            ctx.lineTo(dielRight, ly);
+            ctx.stroke();
+          } else {
+            // 左表面の負分極電荷で終端するマーカー
+            ctx.fillStyle = '#60a5fa';
+            ctx.beginPath();
+            ctx.arc(dielLeft, ly, 3, 0, Math.PI * 2);
+            ctx.fill();
+            // 右表面の正分極電荷から再出発するマーカー
+            ctx.fillStyle = '#f87171';
+            ctx.beginPath();
+            ctx.arc(dielRight, ly, 3, 0, Math.PI * 2);
+            ctx.fill();
+          }
+
+          // 右の真空領域（全本数）
+          ctx.beginPath();
+          ctx.moveTo(dielRight, ly);
+          ctx.lineTo(rightPlateX, ly);
+          ctx.stroke();
+        }
+      }
+
+      // 4. ミクロ視点：格子状に並ぶ原子（電気双極子）の描画
+      const cols = 6;
+      const rows = 4;
+      const cellW = dielW / cols;
+      const cellH = boxH / rows;
+      // 分極による正負電荷のズレ量（最大でセル幅の24%までズレる）
+      const maxShift = Math.min(cellW * 0.24, 18);
+      const shift = maxShift * polFactor;
+
+      for (let r = 0; r < rows; r++) {
+        for (let c = 0; c < cols; c++) {
+          const cx = dielLeft + cellW * (c + 0.5);
+          const cy = boxTop + cellH * (r + 0.5);
+
+          // 原子（電子雲）の外枠（分極すると横長の楕円になる）
+          const rx = Math.min(cellW * 0.42, 22 + shift * 0.7);
+          const ry = Math.min(cellH * 0.36, 17 - shift * 0.15);
+
+          ctx.beginPath();
+          ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
+          ctx.fillStyle = 'rgba(30, 41, 59, 0.85)';
+          ctx.fill();
+          ctx.strokeStyle = polFactor > 0.02 ? 'rgba(148, 163, 184, 0.7)' : 'rgba(148, 163, 184, 0.35)';
+          ctx.lineWidth = 1.2;
+          ctx.stroke();
+
+          if (polFactor < 0.02) {
+            // 真空（無分極）：正負の重心が完全に一致
+            ctx.beginPath();
+            ctx.arc(cx, cy, 6, 0, Math.PI * 2);
+            ctx.fillStyle = '#94a3b8';
+            ctx.fill();
+            ctx.fillStyle = '#0f172a';
+            ctx.font = 'bold 10px sans-serif';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText('±', cx, cy);
+          } else {
+            // 分極状態：負電荷（電子雲中心）が左へ、正電荷（原子核）が右へズレる
+            const negX = cx - shift;
+            const posX = cx + shift;
+
+            // 双極子モーメント p の小さな矢印（− → ＋）
+            if (shift > 4) {
+              drawArrow(negX + 4, cy, posX - 4, cy, '#facc15', 1.2, 4);
+            }
+
+            // 負電荷（青）
+            ctx.beginPath();
+            ctx.arc(negX, cy, 6.5, 0, Math.PI * 2);
+            ctx.fillStyle = '#3b82f6';
+            ctx.fill();
+            ctx.fillStyle = '#fff';
+            ctx.font = 'bold 10px sans-serif';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText('−', negX, cy);
+
+            // 正電荷（赤）
+            ctx.beginPath();
+            ctx.arc(posX, cy, 6.5, 0, Math.PI * 2);
+            ctx.fillStyle = '#ef4444';
+            ctx.fill();
+            ctx.fillStyle = '#fff';
+            ctx.fillText('+', posX, cy);
+          }
+        }
+      }
+
+      // 5. 「内部の正負相殺」と「表面分極電荷 ±σp」の強調表示
+      if (document.getElementById('show-cancel').checked && polFactor > 0.05) {
+        // 誘電体内部の相殺領域（左右の端列の電荷を除いた内側）
+        const innerPadX = cellW * 0.42;
+        const innerPadY = cellH * 0.14;
+        ctx.save();
+        ctx.strokeStyle = 'rgba(250, 204, 21, 0.65)';
+        ctx.lineWidth = 1.5;
+        ctx.setLineDash([5, 4]);
+        ctx.strokeRect(
+          dielLeft + innerPadX,
+          boxTop + innerPadY,
+          dielW - innerPadX * 2,
+          boxH - innerPadY * 2
+        );
+        ctx.restore();
+
+        // 相殺ラベル
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
+        const tagW = 195;
+        ctx.fillRect(w / 2 - tagW / 2, boxTop + 6, tagW, 20);
+        ctx.fillStyle = '#fde047';
+        ctx.font = 'bold 11px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('内部は隣り合う＋と−が相殺（ρp = 0）', w / 2, boxTop + 16);
+
+        // 左表面の負の分極電荷 −σp
+        ctx.fillStyle = '#60a5fa';
+        ctx.font = 'bold 12px sans-serif';
+        ctx.textAlign = 'right';
+        ctx.fillText(`表面分極電荷 −σp`, dielLeft - 8, boxBot + 16);
+
+        // 右表面の正の分極電荷 +σp
+        ctx.fillStyle = '#f87171';
+        ctx.textAlign = 'left';
+        ctx.fillText(`表面分極電荷 +σp`, dielRight + 8, boxBot + 16);
+      }
+
+      // 6. マクロ電界のベクトル分解図（E = E0 + Ep）
+      if (document.getElementById('show-vecs').checked) {
+        const vecAreaY = boxBot + 36;
+        const baseLen = Math.min(w * 0.26, 210);
+        const startX = w / 2 - baseLen / 2;
+
+        // (a) 外部電界 E0（右向き・一定）
+        drawArrow(startX, vecAreaY, startX + baseLen, vecAreaY, '#38bdf8', 3, 8);
+        ctx.fillStyle = '#38bdf8';
+        ctx.font = 'bold 12px sans-serif';
+        ctx.textAlign = 'right';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('外部電界 E0（真電荷による）:', startX - 10, vecAreaY);
+
+        // (b) 分極による逆向き電界 Ep（左向き・分極に比例）
+        const epLen = baseLen * polFactor;
+        const y2 = vecAreaY + 20;
+        if (epLen > 2) {
+          drawArrow(startX + baseLen, y2, startX + baseLen - epLen, y2, '#fb923c', 3, 8);
+        }
+        ctx.fillStyle = '#fb923c';
+        ctx.fillText('反電界 Ep（表面分極電荷 ±σp による）:', startX - 10, y2);
+
+        // (c) 正味の内部電界 E = E0 / er（右向き・弱まる）
+        const enetLen = baseLen - epLen;
+        const y3 = vecAreaY + 40;
+        drawArrow(startX, y3, startX + enetLen, y3, '#4ade80', 3.5, 9);
+        ctx.fillStyle = '#4ade80';
+        ctx.fillText(`内部の正味電界 E = E0 / εr (${(100 / er).toFixed(0)}%):`, startX - 10, y3);
+      }
+
+      // 7. ステータス解説の更新
+      const pctPol = (polFactor * 100).toFixed(0);
+      const pctE = (100 / er).toFixed(0);
+      statusPanel.innerHTML = `
+        <div>
+          <strong>① ミクロの変化：</strong>外部電界 <span class="c-e0">E<sub>0</sub></span> により原子内の正負電荷がズレて双極子 <b>p</b> が整列。内部では隣同士の＋と−が打ち消し合い、<strong>両表面だけに分極電荷 ±σ<sub>p</sub>（真電荷の ${pctPol}%）</strong>が染み出します。
+        </div>
+        <div>
+          <strong>② マクロの電界変化：</strong>表面に現れた ±σ<sub>p</sub> が<strong>逆向きの電界 <span class="c-ep">E<sub>p</sub></span>（−${pctPol}%）</strong>を作るため、誘電体内部の正味電界は <span class="c-enet">E = E<sub>0</sub> / ${er.toFixed(1)}（元の ${pctE}%）</span> に弱まります。
+        </div>
+      `;
+    }
+
+    resize();
+  </script>
+</body>
+</html>
