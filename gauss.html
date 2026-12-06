@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>ガウスの法則（積分形）シミュレータ</title>
+  <title>ガウスの法則（積分形・微分形導入）シミュレータ</title>
   <style>
     * {
       box-sizing: border-box;
@@ -134,12 +134,13 @@
       <span>閉曲面 S の形:</span>
       <button id="btn-circle" class="active" onclick="setShape('circle')">真円</button>
       <button id="btn-ellipse" onclick="setShape('ellipse')">楕円</button>
+      <button id="btn-square" onclick="setShape('square')">正方形 (Δx×Δy)</button>
       <button id="btn-deformed" onclick="setShape('deformed')">任意曲面（歪み）</button>
     </div>
 
     <div class="group">
       <span>S の大きさ:</span>
-      <input type="range" id="size-slider" min="65" max="220" value="135" oninput="updateRadius(this.value)" />
+      <input type="range" id="size-slider" min="35" max="220" value="135" oninput="updateRadius(this.value)" />
     </div>
 
     <div class="group">
@@ -196,6 +197,7 @@
       surface.shape = shape;
       document.getElementById('btn-circle').className = shape === 'circle' ? 'active' : '';
       document.getElementById('btn-ellipse').className = shape === 'ellipse' ? 'active' : '';
+      document.getElementById('btn-square').className = shape === 'square' ? 'active' : '';
       document.getElementById('btn-deformed').className = shape === 'deformed' ? 'active' : '';
       draw();
     }
@@ -235,6 +237,9 @@
         const a = base * 1.35;
         const b = base * 0.72;
         return (a * b) / Math.hypot(b * Math.cos(theta), a * Math.sin(theta));
+      } else if (surface.shape === 'square') {
+        const denom = Math.max(Math.abs(Math.cos(theta)), Math.abs(Math.sin(theta)));
+        return base / (denom || 1);
       } else {
         return base * (1 + 0.22 * Math.sin(2 * theta + 0.4) + 0.14 * Math.cos(3 * theta));
       }
@@ -243,6 +248,9 @@
     function isInsideSurface(px, py) {
       const dx = px - surface.x;
       const dy = py - surface.y;
+      if (surface.shape === 'square') {
+        return Math.abs(dx) < surface.r && Math.abs(dy) < surface.r;
+      }
       const dist = Math.hypot(dx, dy);
       const theta = Math.atan2(dy, dx);
       return dist < getSurfaceRadiusAt(theta);
@@ -272,7 +280,6 @@
       ctx.fill();
     }
 
-    // 1本の電気力線を追跡するヘルパー関数
     function traceLine(startX, startY, dir, w, h, skipCharge) {
       const pts = [{ x: startX, y: startY }];
       let x = startX;
@@ -308,6 +315,24 @@
       return { pts, hitCharge };
     }
 
+    function drawSurfacePath(segs) {
+      ctx.beginPath();
+      if (surface.shape === 'square') {
+        const r = surface.r;
+        ctx.rect(surface.x - r, surface.y - r, r * 2, r * 2);
+      } else {
+        for (let i = 0; i <= segs; i++) {
+          const theta = (2 * Math.PI * i) / segs;
+          const r = getSurfaceRadiusAt(theta);
+          const x = surface.x + r * Math.cos(theta);
+          const y = surface.y + r * Math.sin(theta);
+          if (i === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        }
+        ctx.closePath();
+      }
+    }
+
     function draw() {
       const w = container.clientWidth;
       const h = container.clientHeight;
@@ -318,28 +343,17 @@
       const crossings = [];
       const lineArrows = [];
       const allLines = [];
+      const segs = 180;
 
       // 1. 閉曲面 S の塗りつぶし
-      ctx.beginPath();
-      const segs = 180;
-      for (let i = 0; i <= segs; i++) {
-        const theta = (2 * Math.PI * i) / segs;
-        const r = getSurfaceRadiusAt(theta);
-        const x = surface.x + r * Math.cos(theta);
-        const y = surface.y + r * Math.sin(theta);
-        if (i === 0) ctx.moveTo(x, y);
-        else ctx.lineTo(x, y);
-      }
-      ctx.closePath();
+      drawSurfacePath(segs);
       ctx.fillStyle = 'rgba(56, 189, 248, 0.08)';
       ctx.fill();
 
-      // 2. 電気力線の生成（正電荷・負電荷の両方から対称角度で追跡）
-      // 正電荷からは順方向(+1)にすべて追跡
+      // 2. 電気力線の生成
       for (const c of charges.filter(ch => ch.q > 0)) {
         const nLines = Math.abs(c.q) * LINES_PER_Q;
         for (let i = 0; i < nLines; i++) {
-          // 左右・上下対称になるように角度を設定
           const angle = (2 * Math.PI * (i + 0.5)) / nLines;
           const sx = c.x + (CHARGE_R * 0.7) * Math.cos(angle);
           const sy = c.y + (CHARGE_R * 0.7) * Math.sin(angle);
@@ -348,7 +362,6 @@
         }
       }
 
-      // 負電荷からは逆方向(-1)に追跡し、正電荷に到達しなかった線（無限遠から来る線）のみ追加
       for (const c of charges.filter(ch => ch.q < 0)) {
         const nLines = Math.abs(c.q) * LINES_PER_Q;
         for (let i = 0; i < nLines; i++) {
@@ -356,15 +369,12 @@
           const sx = c.x + (CHARGE_R * 0.7) * Math.cos(angle);
           const sy = c.y + (CHARGE_R * 0.7) * Math.sin(angle);
           const { pts, hitCharge } = traceLine(sx, sy, -1, w, h, c);
-          // 正電荷に接続済みの線は重複するため除外
           if (!hitCharge || hitCharge.q < 0) {
-            // 向きを正→負（電場方向）に揃えるため配列を反転
             allLines.push(pts.reverse());
           }
         }
       }
 
-      // 電気力線の描画・矢印配置・閉曲面Sとの交差判定
       ctx.strokeStyle = '#38bdf8';
       ctx.lineWidth = 1.6;
 
@@ -384,7 +394,7 @@
           if (prevInside !== currInside) {
             const mx = (p0.x + p1.x) / 2;
             const my = (p0.y + p1.y) / 2;
-            const goingOut = prevInside; // ptsは常に電場方向（正→負）に並んでいる
+            const goingOut = prevInside;
             if (goingOut) outCrossings++;
             else inCrossings++;
             crossings.push({ x: mx, y: my, out: goingOut });
@@ -393,7 +403,6 @@
         }
         ctx.stroke();
 
-        // 線の中点付近に矢印を配置（対称性を保つためステップ割合で配置）
         const midIdx = Math.floor(pts.length * 0.35);
         if (midIdx > 0 && midIdx < pts.length - 1) {
           const a = Math.atan2(pts[midIdx + 1].y - pts[midIdx].y, pts[midIdx + 1].x - pts[midIdx].x);
@@ -413,16 +422,7 @@
       }
 
       // 3. 閉曲面 S の境界線（破線）と外向き法線ベクトル n
-      ctx.beginPath();
-      for (let i = 0; i <= segs; i++) {
-        const theta = (2 * Math.PI * i) / segs;
-        const r = getSurfaceRadiusAt(theta);
-        const x = surface.x + r * Math.cos(theta);
-        const y = surface.y + r * Math.sin(theta);
-        if (i === 0) ctx.moveTo(x, y);
-        else ctx.lineTo(x, y);
-      }
-      ctx.closePath();
+      drawSurfacePath(segs);
       ctx.strokeStyle = '#facc15';
       ctx.lineWidth = 2.4;
       ctx.setLineDash([8, 6]);
@@ -431,41 +431,75 @@
 
       ctx.fillStyle = '#facc15';
       ctx.font = 'italic bold 16px "Times New Roman", serif';
-      const labelTheta = -Math.PI / 4;
-      const labelR = getSurfaceRadiusAt(labelTheta) + 14;
-      ctx.fillText('S', surface.x + labelR * Math.cos(labelTheta), surface.y + labelR * Math.sin(labelTheta));
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'alphabetic';
+      if (surface.shape === 'square') {
+        ctx.fillText('S', surface.x + surface.r + 8, surface.y - surface.r - 6);
+        // 微分形導入用の辺ラベル Δx, Δy
+        ctx.font = 'italic 13px "Times New Roman", serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('Δx', surface.x, surface.y + surface.r + 16);
+        ctx.fillText('Δy', surface.x + surface.r + 16, surface.y + 4);
+      } else {
+        const labelTheta = -Math.PI / 4;
+        const labelR = getSurfaceRadiusAt(labelTheta) + 14;
+        ctx.fillText('S', surface.x + labelR * Math.cos(labelTheta), surface.y + labelR * Math.sin(labelTheta));
+      }
 
       if (document.getElementById('show-normals').checked) {
-        const nCount = 12;
         ctx.strokeStyle = 'rgba(250, 204, 21, 0.75)';
         ctx.lineWidth = 1.5;
-        for (let i = 0; i < nCount; i++) {
-          const theta = (2 * Math.PI * i) / nCount;
-          const dTheta = 0.01;
-          const r1 = getSurfaceRadiusAt(theta - dTheta);
-          const r2 = getSurfaceRadiusAt(theta + dTheta);
-          const x1 = surface.x + r1 * Math.cos(theta - dTheta);
-          const y1 = surface.y + r1 * Math.sin(theta - dTheta);
-          const x2 = surface.x + r2 * Math.cos(theta + dTheta);
-          const y2 = surface.y + r2 * Math.sin(theta + dTheta);
 
-          const tx = x2 - x1;
-          const ty = y2 - y1;
-          const len = Math.hypot(tx, ty);
-          const nx = ty / len;
-          const ny = -tx / len;
+        if (surface.shape === 'square') {
+          // 正方形の各辺に垂直な外向き法線ベクトルを3本ずつ配置
+          const r = surface.r;
+          const offsets = [-r * 0.55, 0, r * 0.55];
+          const normals = [];
+          for (const off of offsets) {
+            normals.push({ px: surface.x + off, py: surface.y - r, nx: 0, ny: -1 }); // 上辺
+            normals.push({ px: surface.x + off, py: surface.y + r, nx: 0, ny: 1 });  // 下辺
+            normals.push({ px: surface.x - r, py: surface.y + off, nx: -1, ny: 0 }); // 左辺
+            normals.push({ px: surface.x + r, py: surface.y + off, nx: 1, ny: 0 });  // 右辺
+          }
+          for (const n of normals) {
+            const ex = n.px + n.nx * 22;
+            const ey = n.py + n.ny * 22;
+            ctx.beginPath();
+            ctx.moveTo(n.px, n.py);
+            ctx.lineTo(ex, ey);
+            ctx.stroke();
+            drawArrow(ex, ey, Math.atan2(n.ny, n.nx), 6, 'rgba(250, 204, 21, 0.85)');
+          }
+        } else {
+          const nCount = 12;
+          for (let i = 0; i < nCount; i++) {
+            const theta = (2 * Math.PI * i) / nCount;
+            const dTheta = 0.01;
+            const r1 = getSurfaceRadiusAt(theta - dTheta);
+            const r2 = getSurfaceRadiusAt(theta + dTheta);
+            const x1 = surface.x + r1 * Math.cos(theta - dTheta);
+            const y1 = surface.y + r1 * Math.sin(theta - dTheta);
+            const x2 = surface.x + r2 * Math.cos(theta + dTheta);
+            const y2 = surface.y + r2 * Math.sin(theta + dTheta);
 
-          const r0 = getSurfaceRadiusAt(theta);
-          const px = surface.x + r0 * Math.cos(theta);
-          const py = surface.y + r0 * Math.sin(theta);
-          const ex = px + nx * 22;
-          const ey = py + ny * 22;
+            const tx = x2 - x1;
+            const ty = y2 - y1;
+            const len = Math.hypot(tx, ty);
+            const nx = ty / len;
+            const ny = -tx / len;
 
-          ctx.beginPath();
-          ctx.moveTo(px, py);
-          ctx.lineTo(ex, ey);
-          ctx.stroke();
-          drawArrow(ex, ey, Math.atan2(ny, nx), 6, 'rgba(250, 204, 21, 0.85)');
+            const r0 = getSurfaceRadiusAt(theta);
+            const px = surface.x + r0 * Math.cos(theta);
+            const py = surface.y + r0 * Math.sin(theta);
+            const ex = px + nx * 22;
+            const ey = py + ny * 22;
+
+            ctx.beginPath();
+            ctx.moveTo(px, py);
+            ctx.lineTo(ex, ey);
+            ctx.stroke();
+            drawArrow(ex, ey, Math.atan2(ny, nx), 6, 'rgba(250, 204, 21, 0.85)');
+          }
         }
       }
 
