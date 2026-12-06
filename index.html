@@ -1,0 +1,259 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>電磁波工学 インタラクティブ講義ポータル</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Hiragino Sans", "Noto Sans JP", sans-serif;
+      background-color: #0f172a;
+      color: #f8fafc;
+      line-height: 1.6;
+      padding-bottom: 48px;
+    }
+    header {
+      background: linear-gradient(135deg, #1e293b 0%, #0f172a 100%);
+      border-bottom: 1px solid #334155;
+      padding: 28px 20px;
+      text-align: center;
+    }
+    header h1 {
+      font-size: 1.45rem;
+      font-weight: 700;
+      color: #f8fafc;
+      margin-bottom: 6px;
+    }
+    header p {
+      font-size: 0.9rem;
+      color: #94a3b8;
+    }
+    .container {
+      max-width: 920px;
+      margin: 0 auto;
+      padding: 24px 16px;
+    }
+    .lecture-header {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 18px;
+      padding-bottom: 8px;
+      border-bottom: 2px solid #0284c7;
+    }
+    .lecture-badge {
+      background-color: #0284c7;
+      color: #ffffff;
+      font-size: 0.8rem;
+      font-weight: bold;
+      padding: 3px 10px;
+      border-radius: 999px;
+    }
+    .lecture-title {
+      font-size: 1.15rem;
+      font-weight: 700;
+      color: #e2e8f0;
+    }
+    .block-section {
+      margin-bottom: 28px;
+    }
+    .block-title {
+      font-size: 0.95rem;
+      font-weight: 600;
+      color: #38bdf8;
+      margin-bottom: 12px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(265px, 1fr));
+      gap: 14px;
+    }
+    .card {
+      background-color: #1e293b;
+      border: 1px solid #334155;
+      border-radius: 10px;
+      padding: 16px;
+      text-decoration: none;
+      color: inherit;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      transition: transform 0.15s ease, border-color 0.15s ease, background-color 0.15s ease;
+    }
+    .card:hover {
+      transform: translateY(-2px);
+      border-color: #38bdf8;
+      background-color: #243147;
+    }
+    .card-top {
+      margin-bottom: 12px;
+    }
+    .card-num {
+      font-size: 0.75rem;
+      color: #94a3b8;
+      font-weight: 600;
+      margin-bottom: 4px;
+    }
+    .card-title {
+      font-size: 1rem;
+      font-weight: 700;
+      color: #f8fafc;
+      margin-bottom: 6px;
+    }
+    .card-desc {
+      font-size: 0.82rem;
+      color: #cbd5e1;
+      line-height: 1.5;
+    }
+    .card-footer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding-top: 10px;
+      border-top: 1px solid #334155;
+      font-size: 0.8rem;
+    }
+    .formula {
+      font-family: "Times New Roman", serif;
+      color: #7dd3fc;
+    }
+    .open-btn {
+      color: #38bdf8;
+      font-weight: bold;
+    }
+    footer {
+      text-align: center;
+      margin-top: 36px;
+      font-size: 0.78rem;
+      color: #64748b;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>電磁波工学 インタラクティブWeb教材</h1>
+    <p>数式の物理的イメージを直観的に理解するためのブラウザシミュレータ集</p>
+  </header>
+
+  <main class="container">
+    <div class="lecture-header">
+      <span class="lecture-badge">第1回</span>
+      <h2 class="lecture-title">静電界とマクスウェル方程式の基礎（発散・誘電体・回転）</h2>
+    </div>
+
+    <!-- 第1ブロック -->
+    <section class="block-section">
+      <h3 class="block-title">【第1ブロック】クーロンの法則とガウスの法則（積分形）</h3>
+      <div class="grid">
+        <a class="card" href="./coulomb.html">
+          <div class="card-top">
+            <div class="card-num">Tool 1-1</div>
+            <div class="card-title">クーロンの法則と電気力線</div>
+            <div class="card-desc">点電荷の配置を変え、電界ベクトルと電気力線の広がり・重ね合わせを観察します。</div>
+          </div>
+          <div class="card-footer">
+            <span class="formula">E = q / (4πε₀r²) r̂</span>
+            <span class="open-btn">開く →</span>
+          </div>
+        </a>
+
+        <a class="card" href="./gauss.html">
+          <div class="card-top">
+            <div class="card-num">Tool 1-2</div>
+            <div class="card-title">ガウスの法則（積分形）</div>
+            <div class="card-desc">閉曲面 S の形や大きさを変えても、貫く正味の電気力線数が内部電荷のみで決まることを確認します。</div>
+          </div>
+          <div class="card-footer">
+            <span class="formula">∮<sub>S</sub> E · dS = Q<sub>in</sub> / ε₀</span>
+            <span class="open-btn">開く →</span>
+          </div>
+        </a>
+      </div>
+    </section>
+
+    <!-- 第2ブロック -->
+    <section class="block-section">
+      <h3 class="block-title">【第2ブロック】微分形への変換と誘電体（電束密度 D の導入）</h3>
+      <div class="grid">
+        <a class="card" href="./gauss_div.html">
+          <div class="card-top">
+            <div class="card-num">Tool 2-1</div>
+            <div class="card-title">ガウスの法則（微分形・div）</div>
+            <div class="card-desc">微小領域における電界の湧き出し・吸い込み（∇·E）と電荷密度 ρ の関係を確認します。</div>
+          </div>
+          <div class="card-footer">
+            <span class="formula">∇ · E = ρ / ε₀</span>
+            <span class="open-btn">開く →</span>
+          </div>
+        </a>
+
+        <a class="card" href="./polarization.html">
+          <div class="card-top">
+            <div class="card-num">Tool 2-2</div>
+            <div class="card-title">誘電分極のミクロとマクロ</div>
+            <div class="card-desc">双極子の整列と内部相殺により表面分極電荷 ±σ<sub>p</sub> が現れ、内部電界が 1/ε<sub>r</sub> に弱まる仕組みを見ます。</div>
+          </div>
+          <div class="card-footer">
+            <span class="formula">E = E₀ − P/ε₀ = E₀ / ε<sub>r</sub></span>
+            <span class="open-btn">開く →</span>
+          </div>
+        </a>
+
+        <a class="card" href="./dielectric.html">
+          <div class="card-top">
+            <div class="card-num">Tool 2-3</div>
+            <div class="card-title">誘電体境界での E と D の比較</div>
+            <div class="card-desc">真空と誘電体の境界で電気力線 E は途切れるのに対し、電束線 D は連続につながることを体感します。</div>
+          </div>
+          <div class="card-footer">
+            <span class="formula">∇ · D = ρ , D<sub>1n</sub> = D<sub>2n</sub></span>
+            <span class="open-btn">開く →</span>
+          </div>
+        </a>
+      </div>
+    </section>
+
+    <!-- 第3ブロック -->
+    <section class="block-section">
+      <h3 class="block-title">【第3ブロック】回転（rot）の直観とストークスの定理</h3>
+      <div class="grid">
+        <a class="card" href="./rot_curl.html">
+          <div class="card-top">
+            <div class="card-num">Tool 3-1</div>
+            <div class="card-title">回転（rot E）の十字パドルモデル</div>
+            <div class="card-desc">yz平面上の2本の棒にかかる力の勾配（∂E<sub>z</sub>/∂y と −∂E<sub>y</sub>/∂z）が回転を生む仕組みを観察します。</div>
+          </div>
+          <div class="card-footer">
+            <span class="formula">(∇ × E)<sub>x</sub> = ∂E<sub>z</sub>/∂y − ∂E<sub>y</sub>/∂z</span>
+            <span class="open-btn">開く →</span>
+          </div>
+        </a>
+
+        <a class="card" href="./stokes.html">
+          <div class="card-top">
+            <div class="card-num">Tool 3-2</div>
+            <div class="card-title">ストークスの定理と渦なし条件</div>
+            <div class="card-desc">微小セルの4辺線積分（rot E）の総和が内部相殺を経て外周線積分と一致することを確認します。</div>
+          </div>
+          <div class="card-footer">
+            <span class="formula">∬<sub>S</sub> (∇ × E) · dS = ∮<sub>C</sub> E · dl</span>
+            <span class="open-btn">開く →</span>
+          </div>
+        </a>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    電磁波工学 講義用インタラクティブ教材（PC・スマートフォン対応）
+  </footer>
+</body>
+</html>
