@@ -1,0 +1,538 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>クーロンの法則：電気力線・等電位線シミュレータ</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Hiragino Sans", "Noto Sans JP", sans-serif;
+      background-color: #0f172a;
+      color: #f8fafc;
+      display: flex;
+      flex-direction: column;
+      height: 100dvh;
+      overflow: hidden;
+    }
+    header {
+      background-color: #1e293b;
+      padding: 10px 16px;
+      border-bottom: 1px solid #334155;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      z-index: 10;
+    }
+    h1 {
+      font-size: 1rem;
+      font-weight: 600;
+      color: #e2e8f0;
+    }
+    .hint {
+      font-size: 0.78rem;
+      color: #94a3b8;
+    }
+    .controls {
+      background-color: #1e293b;
+      padding: 8px 16px;
+      border-bottom: 1px solid #334155;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+      font-size: 0.85rem;
+      z-index: 10;
+    }
+    .group {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      background: #0f172a;
+      padding: 4px 8px;
+      border-radius: 6px;
+      border: 1px solid #334155;
+    }
+    button {
+      background-color: #334155;
+      color: #f8fafc;
+      border: none;
+      padding: 5px 10px;
+      border-radius: 4px;
+      font-size: 0.82rem;
+      cursor: pointer;
+      transition: background 0.15s;
+    }
+    button:hover {
+      background-color: #475569;
+    }
+    button.active-pos {
+      background-color: #dc2626;
+      color: #fff;
+      font-weight: bold;
+    }
+    button.active-neg {
+      background-color: #2563eb;
+      color: #fff;
+      font-weight: bold;
+    }
+    button.danger {
+      background-color: #7f1d1d;
+    }
+    button.danger:hover {
+      background-color: #991b1b;
+    }
+    label {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      cursor: pointer;
+      padding: 2px 4px;
+    }
+    input[type="checkbox"] {
+      accent-color: #38bdf8;
+      width: 15px;
+      height: 15px;
+    }
+    #canvas-container {
+      flex: 1;
+      position: relative;
+      width: 100%;
+      height: 100%;
+      touch-action: none;
+    }
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      cursor: crosshair;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>クーロンの法則：電気力線・等電位線シミュレータ</h1>
+    <span class="hint">空白をタップで電荷追加 ／ 電荷をドラッグで移動 ／ ダブルタップ（右クリック）で削除</span>
+  </header>
+
+  <div class="controls">
+    <div class="group">
+      <span>配置電荷:</span>
+      <button id="q-pos1" class="active-pos" onclick="setChargeType(1)">+1q</button>
+      <button id="q-pos2" onclick="setChargeType(2)">+2q</button>
+      <button id="q-neg1" onclick="setChargeType(-1)">-1q</button>
+      <button id="q-neg2" onclick="setChargeType(-2)">-2q</button>
+    </div>
+
+    <div class="group">
+      <label><input type="checkbox" id="show-lines" checked onchange="draw()">電気力線</label>
+      <label><input type="checkbox" id="show-equip" checked onchange="draw()">等電位線</label>
+      <label><input type="checkbox" id="show-vectors" onchange="draw()">電場ベクトル</label>
+    </div>
+
+    <div class="group">
+      <span>プリセット:</span>
+      <button onclick="loadPreset('dipole')">双極子</button>
+      <button onclick="loadPreset('repel')">同符号</button>
+      <button onclick="loadPreset('capacitor')">平行平板風</button>
+      <button class="danger" onclick="clearCharges()">全消去</button>
+    </div>
+  </div>
+
+  <div id="canvas-container">
+    <canvas id="simCanvas"></canvas>
+  </div>
+
+  <script>
+    const canvas = document.getElementById('simCanvas');
+    const ctx = canvas.getContext('2d');
+    const container = document.getElementById('canvas-container');
+
+    let charges = [];
+    let selectedChargeType = 1;
+    let draggingCharge = null;
+    let hasMoved = false;
+    let lastTapTime = 0;
+
+    const CHARGE_RADIUS = 16;
+    const LINES_PER_UNIT = 12; // 1qあたりの電気力線本数
+
+    function resizeCanvas() {
+      const dpr = window.devicePixelRatio || 1;
+      const rect = container.getBoundingClientRect();
+      canvas.width = rect.width * dpr;
+      canvas.height = rect.height * dpr;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      draw();
+    }
+
+    window.addEventListener('resize', resizeCanvas);
+
+    function setChargeType(q) {
+      selectedChargeType = q;
+      document.getElementById('q-pos1').className = q === 1 ? 'active-pos' : '';
+      document.getElementById('q-pos2').className = q === 2 ? 'active-pos' : '';
+      document.getElementById('q-neg1').className = q === -1 ? 'active-neg' : '';
+      document.getElementById('q-neg2').className = q === -2 ? 'active-neg' : '';
+    }
+
+    function clearCharges() {
+      charges = [];
+      draw();
+    }
+
+    function loadPreset(type) {
+      const w = container.clientWidth;
+      const h = container.clientHeight;
+      const cx = w / 2;
+      const cy = h / 2;
+      const offset = Math.min(w, h) * 0.18;
+
+      charges = [];
+      if (type === 'dipole') {
+        charges.push({ x: cx - offset, y: cy, q: 1 });
+        charges.push({ x: cx + offset, y: cy, q: -1 });
+      } else if (type === 'repel') {
+        charges.push({ x: cx - offset, y: cy, q: 1 });
+        charges.push({ x: cx + offset, y: cy, q: 1 });
+      } else if (type === 'capacitor') {
+        const count = 6;
+        const span = Math.min(h * 0.55, 260);
+        for (let i = 0; i < count; i++) {
+          const y = cy - span / 2 + (span / (count - 1)) * i;
+          charges.push({ x: cx - offset * 0.85, y: y, q: 1 });
+          charges.push({ x: cx + offset * 0.85, y: y, q: -1 });
+        }
+      }
+      draw();
+    }
+
+    // 電場 E = (Ex, Ey) と電位 V の計算
+    function getFieldAndPotential(x, y) {
+      let Ex = 0, Ey = 0, V = 0;
+      for (const c of charges) {
+        const dx = x - c.x;
+        const dy = y - c.y;
+        const r2 = dx * dx + dy * dy;
+        const r = Math.sqrt(r2);
+        if (r < 4) return { Ex: 0, Ey: 0, V: c.q * 1000, nearCharge: true };
+        const E = c.q / r2;
+        Ex += E * (dx / r);
+        Ey += E * (dy / r);
+        V += c.q / r;
+      }
+      return { Ex, Ey, V, nearCharge: false };
+    }
+
+    // 等電位線の描画（マーチングスクエア法）
+    function drawEquipotentials(w, h) {
+      const step = 12;
+      const cols = Math.ceil(w / step) + 1;
+      const rows = Math.ceil(h / step) + 1;
+      const grid = new Float32Array(cols * rows);
+
+      for (let j = 0; j < rows; j++) {
+        for (let i = 0; i < cols; i++) {
+          grid[j * cols + i] = getFieldAndPotential(i * step, j * step).V;
+        }
+      }
+
+      // 等電位レベル（正負の対数スケール風）
+      const levels = [];
+      for (let k = 1; k <= 8; k++) {
+        const val = 0.0025 * Math.pow(1.55, k);
+        levels.push(val);
+        levels.push(-val);
+      }
+      levels.push(0);
+
+      ctx.lineWidth = 1;
+
+      for (const level of levels) {
+        if (level > 0) {
+          ctx.strokeStyle = 'rgba(248, 113, 113, 0.35)';
+          ctx.setLineDash([]);
+        } else if (level < 0) {
+          ctx.strokeStyle = 'rgba(96, 165, 250, 0.35)';
+          ctx.setLineDash([4, 4]);
+        } else {
+          ctx.strokeStyle = 'rgba(148, 163, 184, 0.45)';
+          ctx.setLineDash([2, 3]);
+        }
+
+        ctx.beginPath();
+        for (let j = 0; j < rows - 1; j++) {
+          for (let i = 0; i < cols - 1; i++) {
+            const v0 = grid[j * cols + i] - level;
+            const v1 = grid[j * cols + (i + 1)] - level;
+            const v2 = grid[(j + 1) * cols + (i + 1)] - level;
+            const v3 = grid[(j + 1) * cols + i] - level;
+
+            // 電荷中心付近の極端な発散を除外
+            if (Math.abs(v0) > 0.25 || Math.abs(v1) > 0.25 || Math.abs(v2) > 0.25 || Math.abs(v3) > 0.25) continue;
+
+            const pts = [];
+            const x = i * step;
+            const y = j * step;
+
+            if (v0 * v1 < 0) pts.push({ x: x + step * (v0 / (v0 - v1)), y: y });
+            if (v1 * v2 < 0) pts.push({ x: x + step, y: y + step * (v1 / (v1 - v2)) });
+            if (v2 * v3 < 0) pts.push({ x: x + step * (v3 / (v3 - v2)), y: y + step });
+            if (v3 * v0 < 0) pts.push({ x: x, y: y + step * (v0 / (v0 - v3)) });
+
+            if (pts.length === 2) {
+              ctx.moveTo(pts[0].x, pts[0].y);
+              ctx.lineTo(pts[1].x, pts[1].y);
+            }
+          }
+        }
+        ctx.stroke();
+      }
+      ctx.setLineDash([]);
+    }
+
+    // 電気力線の追跡と描画（2次ルンゲ＝クッタ法）
+    function drawFieldLines(w, h) {
+      ctx.strokeStyle = '#38bdf8';
+      ctx.fillStyle = '#38bdf8';
+      ctx.lineWidth = 1.6;
+
+      const maxSteps = 900;
+      const ds = 4.5;
+
+      // 正電荷から出発、負電荷のみの場合は負電荷へ逆追跡
+      const hasPositive = charges.some(c => c.q > 0);
+      const seedCharges = hasPositive ? charges.filter(c => c.q > 0) : charges.filter(c => c.q < 0);
+      const dirSign = hasPositive ? 1 : -1;
+
+      for (const c of seedCharges) {
+        const numLines = Math.abs(c.q) * LINES_PER_UNIT;
+        for (let i = 0; i < numLines; i++) {
+          const angle = (2 * Math.PI * i) / numLines + 0.05;
+          let x = c.x + (CHARGE_RADIUS * 0.7) * Math.cos(angle);
+          let y = c.y + (CHARGE_RADIUS * 0.7) * Math.sin(angle);
+
+          ctx.beginPath();
+          ctx.moveTo(x, y);
+
+          let pathPoints = [{ x, y }];
+
+          for (let step = 0; step < maxSteps; step++) {
+            const f1 = getFieldAndPotential(x, y);
+            const mag1 = Math.hypot(f1.Ex, f1.Ey);
+            if (mag1 === 0) break;
+
+            const vx1 = dirSign * (f1.Ex / mag1);
+            const vy1 = dirSign * (f1.Ey / mag1);
+
+            const mx = x + 0.5 * ds * vx1;
+            const my = y + 0.5 * ds * vy1;
+            const f2 = getFieldAndPotential(mx, my);
+            const mag2 = Math.hypot(f2.Ex, f2.Ey);
+            if (mag2 === 0) break;
+
+            const vx2 = dirSign * (f2.Ex / mag2);
+            const vy2 = dirSign * (f2.Ey / mag2);
+
+            x += ds * vx2;
+            y += ds * vy2;
+
+            ctx.lineTo(x, y);
+            if (step % 25 === 0) pathPoints.push({ x, y, vx: vx2 * dirSign, vy: vy2 * dirSign });
+
+            // 画面外判定（余裕を持たせる）
+            if (x < -150 || x > w + 150 || y < -150 || y > h + 150) break;
+
+            // 他の電荷への到達判定
+            let hitOther = false;
+            for (const other of charges) {
+              if (other === c) continue;
+              if (Math.hypot(x - other.x, y - other.y) < CHARGE_RADIUS * 0.8) {
+                hitOther = true;
+                break;
+              }
+            }
+            if (hitOther) break;
+          }
+          ctx.stroke();
+
+          // 電気力線の向きを示す矢印を描画
+          for (let p = 1; p < pathPoints.length; p++) {
+            const pt = pathPoints[p];
+            if (pt.x > 10 && pt.x < w - 10 && pt.y > 10 && pt.y < h - 10) {
+              drawArrowHead(pt.x, pt.y, Math.atan2(pt.vy, pt.vx), 6);
+            }
+          }
+        }
+      }
+    }
+
+    // 電場ベクトル場のグリッド描画
+    function drawVectorGrid(w, h) {
+      const spacing = 42;
+      ctx.strokeStyle = 'rgba(250, 204, 21, 0.55)';
+      ctx.fillStyle = 'rgba(250, 204, 21, 0.55)';
+      ctx.lineWidth = 1.2;
+
+      for (let x = spacing / 2; x < w; x += spacing) {
+        for (let y = spacing / 2; y < h; y += spacing) {
+          let tooClose = charges.some(c => Math.hypot(x - c.x, y - c.y) < CHARGE_RADIUS + 8);
+          if (tooClose) continue;
+
+          const { Ex, Ey } = getFieldAndPotential(x, y);
+          const mag = Math.hypot(Ex, Ey);
+          if (mag < 1e-6) continue;
+
+          const angle = Math.atan2(Ey, Ex);
+          const len = Math.min(22, Math.max(7, Math.log10(mag * 1e5 + 1) * 7));
+
+          const x2 = x + len * Math.cos(angle);
+          const y2 = y + len * Math.sin(angle);
+
+          ctx.beginPath();
+          ctx.moveTo(x, y);
+          ctx.lineTo(x2, y2);
+          ctx.stroke();
+          drawArrowHead(x2, y2, angle, 4.5);
+        }
+      }
+    }
+
+    function drawArrowHead(x, y, angle, size) {
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.lineTo(x - size * Math.cos(angle - Math.PI / 6), y - size * Math.sin(angle - Math.PI / 6));
+      ctx.lineTo(x - size * Math.cos(angle + Math.PI / 6), y - size * Math.sin(angle + Math.PI / 6));
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    function draw() {
+      const w = container.clientWidth;
+      const h = container.clientHeight;
+      ctx.clearRect(0, 0, w, h);
+
+      if (charges.length > 0) {
+        if (document.getElementById('show-equip').checked) drawEquipotentials(w, h);
+        if (document.getElementById('show-lines').checked) drawFieldLines(w, h);
+        if (document.getElementById('show-vectors').checked) drawVectorGrid(w, h);
+      }
+
+      // 点電荷の描画
+      for (const c of charges) {
+        ctx.beginPath();
+        ctx.arc(c.x, c.y, CHARGE_RADIUS, 0, Math.PI * 2);
+        ctx.fillStyle = c.q > 0 ? '#ef4444' : '#3b82f6';
+        ctx.fill();
+        ctx.lineWidth = 2;
+        ctx.strokeStyle = '#ffffff';
+        ctx.stroke();
+
+        ctx.fillStyle = '#ffffff';
+        ctx.font = 'bold 13px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        const label = c.q > 0 ? `+${c.q}` : `${c.q}`;
+        ctx.fillText(label, c.x, c.y);
+      }
+    }
+
+    // マウス・タッチ共通の座標取得
+    function getPos(e) {
+      const rect = canvas.getBoundingClientRect();
+      const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+      const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+      return { x: clientX - rect.left, y: clientY - rect.top };
+    }
+
+    function findChargeAt(x, y) {
+      for (let i = charges.length - 1; i >= 0; i--) {
+        if (Math.hypot(x - charges[i].x, y - charges[i].y) <= CHARGE_RADIUS + 8) {
+          return charges[i];
+        }
+      }
+      return null;
+    }
+
+    function handleStart(e) {
+      if (e.button && e.button !== 0) return;
+      const pos = getPos(e);
+      const target = findChargeAt(pos.x, pos.y);
+      hasMoved = false;
+
+      if (target) {
+        // ダブルタップ判定（削除用）
+        const now = Date.now();
+        if (now - lastTapTime < 300) {
+          charges = charges.filter(c => c !== target);
+          draggingCharge = null;
+          draw();
+          return;
+        }
+        lastTapTime = now;
+        draggingCharge = target;
+      } else {
+        draggingCharge = null;
+      }
+    }
+
+    function handleMove(e) {
+      if (!draggingCharge) return;
+      e.preventDefault();
+      hasMoved = true;
+      const pos = getPos(e);
+      draggingCharge.x = pos.x;
+      draggingCharge.y = pos.y;
+      draw();
+    }
+
+    function handleEnd(e) {
+      if (!draggingCharge && !hasMoved) {
+        // 新規電荷の配置（changedTouches対応）
+        const rect = canvas.getBoundingClientRect();
+        const clientX = e.changedTouches ? e.changedTouches[0].clientX : e.clientX;
+        const clientY = e.changedTouches ? e.changedTouches[0].clientY : e.clientY;
+        const x = clientX - rect.left;
+        const y = clientY - rect.top;
+
+        if (!findChargeAt(x, y)) {
+          charges.push({ x, y, q: selectedChargeType });
+          draw();
+        }
+      }
+      draggingCharge = null;
+    }
+
+    // 右クリックで電荷削除（PC用）
+    canvas.addEventListener('contextmenu', (e) => {
+      e.preventDefault();
+      const pos = getPos(e);
+      const target = findChargeAt(pos.x, pos.y);
+      if (target) {
+        charges = charges.filter(c => c !== target);
+        draw();
+      }
+    });
+
+    canvas.addEventListener('mousedown', handleStart);
+    window.addEventListener('mousemove', handleMove);
+    window.addEventListener('mouseup', handleEnd);
+
+    canvas.addEventListener('touchstart', handleStart, { passive: false });
+    canvas.addEventListener('touchmove', handleMove, { passive: false });
+    canvas.addEventListener('touchend', handleEnd);
+
+    // 初期表示：電気双極子を配置して起動
+    resizeCanvas();
+    loadPreset('dipole');
+  </script>
+</body>
+</html>
