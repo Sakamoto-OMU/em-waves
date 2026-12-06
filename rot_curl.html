@@ -1,0 +1,483 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>回転（rot / curl）の物理イメージ：十字パドルモデル</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Hiragino Sans", "Noto Sans JP", sans-serif;
+      background-color: #0f172a;
+      color: #f8fafc;
+      display: flex;
+      flex-direction: column;
+      height: 100dvh;
+      overflow: hidden;
+    }
+    header {
+      background-color: #1e293b;
+      padding: 10px 16px;
+      border-bottom: 1px solid #334155;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    h1 {
+      font-size: 1rem;
+      font-weight: 600;
+      color: #e2e8f0;
+    }
+    .formula-badge {
+      background: #0f172a;
+      border: 1px solid #38bdf8;
+      color: #38bdf8;
+      padding: 3px 10px;
+      border-radius: 999px;
+      font-size: 0.85rem;
+      font-family: "Times New Roman", serif;
+    }
+    .controls {
+      background-color: #1e293b;
+      padding: 8px 16px;
+      border-bottom: 1px solid #334155;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+      font-size: 0.82rem;
+    }
+    .group {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      background: #0f172a;
+      padding: 4px 10px;
+      border-radius: 6px;
+      border: 1px solid #334155;
+    }
+    button {
+      background-color: #334155;
+      color: #f8fafc;
+      border: none;
+      padding: 4px 9px;
+      border-radius: 4px;
+      font-size: 0.78rem;
+      cursor: pointer;
+    }
+    button:hover { background-color: #475569; }
+    button.active {
+      background-color: #0284c7;
+      font-weight: bold;
+    }
+    input[type="range"] {
+      width: 90px;
+      accent-color: #38bdf8;
+    }
+    .val-label {
+      font-weight: bold;
+      min-width: 36px;
+      text-align: right;
+    }
+    #canvas-container {
+      flex: 1;
+      position: relative;
+      width: 100%;
+      height: 100%;
+    }
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+    .status-panel {
+      position: absolute;
+      bottom: 12px;
+      left: 14px;
+      right: 14px;
+      background: rgba(15, 23, 42, 0.92);
+      border: 1px solid #475569;
+      border-radius: 8px;
+      padding: 10px 14px;
+      font-size: 0.82rem;
+      line-height: 1.55;
+      pointer-events: none;
+    }
+    .c-pos { color: #4ade80; font-weight: bold; }
+    .c-neg { color: #f87171; font-weight: bold; }
+    .c-zero { color: #38bdf8; font-weight: bold; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>回転（rot E）の x 成分イメージ：yz平面上の2本の棒にかかる力の差</h1>
+    <div class="formula-badge">(∇ × E)<sub>x</sub> = ∂E<sub>z</sub>/∂y − ∂E<sub>y</sub>/∂z</div>
+  </header>
+
+  <div class="controls">
+    <div class="group">
+      <span>∂E<sub>z</sub>/∂y（横棒の回転力）:</span>
+      <input type="range" id="dzdy-slider" min="-2" max="2" step="0.2" value="1.2" oninput="updateParams()" />
+      <span class="val-label c-pos" id="dzdy-val">+1.2</span>
+    </div>
+
+    <div class="group">
+      <span>∂E<sub>y</sub>/∂z（縦棒の回転力）:</span>
+      <input type="range" id="dydz-slider" min="-2" max="2" step="0.2" value="0.0" oninput="updateParams()" />
+      <span class="val-label c-zero" id="dydz-val">0.0</span>
+    </div>
+
+    <div class="group">
+      <span>プリセット:</span>
+      <button onclick="setPreset(1.4, 0)">横棒のみ (∂E<sub>z</sub>/∂y &gt; 0)</button>
+      <button onclick="setPreset(0, 1.4)">縦棒のみ (∂E<sub>y</sub>/∂z &gt; 0)</button>
+      <button onclick="setPreset(1.2, -1.2)">純粋な渦 (両方が加算)</button>
+      <button onclick="setPreset(1.2, 1.2)">相殺して渦なし (rot = 0)</button>
+    </div>
+
+    <div class="group">
+      <button id="btn-pause" onclick="togglePause()">一時停止</button>
+    </div>
+  </div>
+
+  <div id="canvas-container">
+    <canvas id="simCanvas"></canvas>
+    <div class="status-panel" id="status-panel"></div>
+  </div>
+
+  <script>
+    const canvas = document.getElementById('simCanvas');
+    const ctx = canvas.getContext('2d');
+    const container = document.getElementById('canvas-container');
+    const statusPanel = document.getElementById('status-panel');
+
+    let dEz_dy = 1.2;
+    let dEy_dz = 0.0;
+    let paused = false;
+
+    let angleHoriz = 0;
+    let angleVert = 0;
+    let angleCross = 0;
+    let lastTime = performance.now();
+
+    function resize() {
+      const dpr = window.devicePixelRatio || 1;
+      const rect = container.getBoundingClientRect();
+      canvas.width = rect.width * dpr;
+      canvas.height = rect.height * dpr;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+    window.addEventListener('resize', resize);
+
+    function setPreset(a, b) {
+      dEz_dy = a;
+      dEy_dz = b;
+      document.getElementById('dzdy-slider').value = a;
+      document.getElementById('dydz-slider').value = b;
+      angleHoriz = 0;
+      angleVert = 0;
+      angleCross = 0;
+      updateLabels();
+    }
+
+    function updateParams() {
+      dEz_dy = parseFloat(document.getElementById('dzdy-slider').value);
+      dEy_dz = parseFloat(document.getElementById('dydz-slider').value);
+      updateLabels();
+    }
+
+    function updateLabels() {
+      const el1 = document.getElementById('dzdy-val');
+      el1.textContent = (dEz_dy > 0 ? '+' : '') + dEz_dy.toFixed(1);
+      el1.className = 'val-label ' + (dEz_dy > 0 ? 'c-pos' : dEz_dy < 0 ? 'c-neg' : 'c-zero');
+
+      const el2 = document.getElementById('dydz-val');
+      el2.textContent = (dEy_dz > 0 ? '+' : '') + dEy_dz.toFixed(1);
+      el2.className = 'val-label ' + (dEy_dz > 0 ? 'c-neg' : dEy_dz < 0 ? 'c-pos' : 'c-zero');
+    }
+
+    function togglePause() {
+      paused = !paused;
+      document.getElementById('btn-pause').textContent = paused ? '再開' : '一時停止';
+    }
+
+    function drawArrow(x1, y1, x2, y2, color, lineWidth = 2, headSize = 7) {
+      const dx = x2 - x1;
+      const dy = y2 - y1;
+      const len = Math.hypot(dx, dy);
+      if (len < 2) return;
+      const angle = Math.atan2(dy, dx);
+
+      ctx.strokeStyle = color;
+      ctx.fillStyle = color;
+      ctx.lineWidth = lineWidth;
+
+      ctx.beginPath();
+      ctx.moveTo(x1, y1);
+      ctx.lineTo(x2, y2);
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.moveTo(x2, y2);
+      ctx.lineTo(x2 - headSize * Math.cos(angle - Math.PI / 5), y2 - headSize * Math.sin(angle - Math.PI / 5));
+      ctx.lineTo(x2 - headSize * Math.cos(angle + Math.PI / 5), y2 - headSize * Math.sin(angle + Math.PI / 5));
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    function drawRotationArc(cx, cy, radius, omega) {
+      if (Math.abs(omega) < 0.05) {
+        ctx.fillStyle = '#94a3b8';
+        ctx.font = 'bold 12px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('回転なし (ω = 0)', cx, cy + radius + 24);
+        return;
+      }
+      const isCCW = omega > 0;
+      const color = isCCW ? '#4ade80' : '#f87171';
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 2.5;
+
+      const startA = isCCW ? -0.25 * Math.PI : -0.75 * Math.PI;
+      const endA = isCCW ? -0.75 * Math.PI : -0.25 * Math.PI;
+
+      ctx.beginPath();
+      ctx.arc(cx, cy, radius, startA, endA, isCCW);
+      ctx.stroke();
+
+      const tipX = cx + radius * Math.cos(endA);
+      const tipY = cy + radius * Math.sin(endA);
+      const tangent = isCCW ? endA - Math.PI / 2 : endA + Math.PI / 2;
+      drawArrow(tipX - 4 * Math.cos(tangent), tipY - 4 * Math.sin(tangent), tipX, tipY, color, 2.5, 8);
+
+      ctx.fillStyle = color;
+      ctx.font = 'bold 12px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(isCCW ? '反時計回り (+x 右ねじ)' : '時計回り (−x 逆ねじ)', cx, cy + radius + 24);
+    }
+
+    // 空間座標 (ny, nz) における電界ベクトル成分（描画用スケール）を返す
+    // ny: -1 ～ +1 (右が+y), nz: -1 ～ +1 (上が+z)
+    function getLocalField(mode, ny, nz) {
+      const baseE = 15;
+      if (mode === 'horiz') {
+        return { Ey: 0, Ez: baseE + dEz_dy * 14 * ny };
+      } else if (mode === 'vert') {
+        return { Ey: baseE + dEy_dz * 14 * nz, Ez: 0 };
+      } else {
+        const ey0 = Math.abs(dEy_dz) > 0.05 ? baseE * 0.75 : 0;
+        const ez0 = Math.abs(dEz_dy) > 0.05 ? baseE * 0.75 : 0;
+        return {
+          Ey: ey0 + dEy_dz * 14 * nz,
+          Ez: ez0 + dEz_dy * 14 * ny
+        };
+      }
+    }
+
+    // 端点の空間位置に応じた力ベクトルを描画するヘルパー
+    function drawTipForce(px, py, cx, cy, half, mode, color) {
+      const ny = (px - cx) / half;
+      const nz = -(py - cy) / half;
+      const f = getLocalField(mode, ny, nz);
+      // 矢印の長さを視認しやすい倍率にスケーリング（y右向き, z上向き→canvasのyはマイナス）
+      const scale = 1.45;
+      drawArrow(px, py, px + f.Ey * scale, py - f.Ez * scale, color, 2.8, 7);
+    }
+
+    function drawPanel(cx, cy, boxSize, mode, rotAngle) {
+      const half = boxSize / 2;
+
+      // パネル枠
+      ctx.fillStyle = 'rgba(30, 41, 59, 0.45)';
+      ctx.fillRect(cx - half, cy - half, boxSize, boxSize);
+      ctx.strokeStyle = mode === 'cross' ? '#38bdf8' : '#334155';
+      ctx.lineWidth = mode === 'cross' ? 2 : 1.2;
+      ctx.strokeRect(cx - half, cy - half, boxSize, boxSize);
+
+      // 背景ベクトル場のグリッド描画
+      const gridStep = 34;
+      for (let gx = cx - half + 20; gx <= cx + half - 16; gx += gridStep) {
+        for (let gy = cy - half + 20; gy <= cy + half - 16; gy += gridStep) {
+          const ny = (gx - cx) / half;
+          const nz = -(gy - cy) / half;
+          const f = getLocalField(mode, ny, nz);
+          drawArrow(gx, gy, gx + f.Ey, gy - f.Ez, 'rgba(56, 189, 248, 0.35)', 1.3, 4.5);
+        }
+      }
+
+      const arm = half * 0.54;
+
+      // (1) 1本目の棒（初期状態はy軸に沿った水平棒）
+      if (mode === 'horiz' || mode === 'cross') {
+        const cosA = Math.cos(rotAngle);
+        const sinA = Math.sin(rotAngle);
+        const p1x = cx + arm * cosA;
+        const p1y = cy - arm * sinA;
+        const p2x = cx - arm * cosA;
+        const p2y = cy + arm * sinA;
+
+        ctx.strokeStyle = '#facc15';
+        ctx.lineWidth = 5;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(p2x, p2y);
+        ctx.lineTo(p1x, p1y);
+        ctx.stroke();
+
+        // 棒の現在位置（空間座標）における場の力を描画
+        const forceColor = mode === 'cross' ? '#38bdf8' : '#4ade80';
+        drawTipForce(p1x, p1y, cx, cy, half, mode, forceColor);
+        drawTipForce(p2x, p2y, cx, cy, half, mode, forceColor);
+
+        ctx.fillStyle = '#fef08a';
+        ctx.beginPath();
+        ctx.arc(p1x, p1y, 5, 0, Math.PI * 2);
+        ctx.arc(p2x, p2y, 5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // (2) 2本目の棒（初期状態はz軸に沿った垂直棒）
+      if (mode === 'vert' || mode === 'cross') {
+        const a2 = rotAngle + Math.PI / 2;
+        const q1x = cx + arm * Math.cos(a2);
+        const q1y = cy - arm * Math.sin(a2);
+        const q2x = cx - arm * Math.cos(a2);
+        const q2y = cy + arm * Math.sin(a2);
+
+        ctx.strokeStyle = '#fb923c';
+        ctx.lineWidth = 5;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(q2x, q2y);
+        ctx.lineTo(q1x, q1y);
+        ctx.stroke();
+
+        // 棒の現在位置（空間座標）における場の力を描画
+        const forceColor = mode === 'cross' ? '#38bdf8' : '#f472b6';
+        drawTipForce(q1x, q1y, cx, cy, half, mode, forceColor);
+        drawTipForce(q2x, q2y, cx, cy, half, mode, forceColor);
+
+        ctx.fillStyle = '#fed7aa';
+        ctx.beginPath();
+        ctx.arc(q1x, q1y, 5, 0, Math.PI * 2);
+        ctx.arc(q2x, q2y, 5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // 中心の回転軸（x軸：手前向き ⊙）
+      ctx.beginPath();
+      ctx.arc(cx, cy, 7, 0, Math.PI * 2);
+      ctx.fillStyle = '#0f172a';
+      ctx.fill();
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(cx, cy, 2.2, 0, Math.PI * 2);
+      ctx.fillStyle = '#ffffff';
+      ctx.fill();
+
+      const omega = mode === 'horiz' ? dEz_dy : mode === 'vert' ? -dEy_dz : (dEz_dy - dEy_dz);
+      drawRotationArc(cx, cy, arm + 24, omega);
+    }
+
+    function render(now) {
+      const dt = Math.min(0.05, (now - lastTime) / 1000);
+      lastTime = now;
+
+      if (!paused) {
+        const speed = 1.35;
+        angleHoriz += dEz_dy * speed * dt;
+        angleVert += (-dEy_dz) * speed * dt;
+        angleCross += (dEz_dy - dEy_dz) * speed * dt;
+      }
+
+      const w = container.clientWidth;
+      const h = container.clientHeight;
+      ctx.clearRect(0, 0, w, h);
+
+      // 座標軸ガイド
+      ctx.strokeStyle = '#94a3b8';
+      ctx.fillStyle = '#94a3b8';
+      ctx.font = 'bold 12px sans-serif';
+      const axX = 36, axY = 58;
+      drawArrow(axX, axY, axX + 28, axY, '#94a3b8', 1.8, 6);
+      ctx.fillText('y', axX + 33, axY + 4);
+      drawArrow(axX, axY, axX, axY - 28, '#94a3b8', 1.8, 6);
+      ctx.fillText('z', axX - 4, axY - 33);
+      ctx.beginPath();
+      ctx.arc(axX, axY, 5, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.fillText('x (手前向き ⊙)', axX - 18, axY + 18);
+
+      const topPad = 48;
+      const botPad = 115;
+      const availH = Math.max(200, h - topPad - botPad);
+      const boxSize = Math.min((w - 80) / 3.3, availH * 0.78, 250);
+      const cy = topPad + availH * 0.48;
+
+      const c1x = w * 0.2;
+      const c2x = w * 0.5;
+      const c3x = w * 0.8;
+
+      drawPanel(c1x, cy, boxSize, 'horiz', angleHoriz);
+      ctx.fillStyle = '#fde047';
+      ctx.font = 'bold 13px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('① y軸に沿った棒の回転', c1x, cy - boxSize / 2 - 24);
+      ctx.font = '12px "Times New Roman", serif';
+      ctx.fillStyle = '#cbd5e1';
+      ctx.fillText(`寄与 = + ∂Ez/∂y = ${dEz_dy >= 0 ? '+' : ''}${dEz_dy.toFixed(1)}`, c1x, cy - boxSize / 2 - 8);
+
+      ctx.fillStyle = '#94a3b8';
+      ctx.font = 'bold 22px sans-serif';
+      ctx.fillText('+', (c1x + c2x) / 2, cy);
+
+      drawPanel(c2x, cy, boxSize, 'vert', angleVert);
+      ctx.fillStyle = '#fdba74';
+      ctx.font = 'bold 13px sans-serif';
+      ctx.fillText('② z軸に沿った棒の回転', c2x, cy - boxSize / 2 - 24);
+      ctx.font = '12px "Times New Roman", serif';
+      ctx.fillStyle = '#cbd5e1';
+      const term2 = -dEy_dz;
+      ctx.fillText(`寄与 = − ∂Ey/∂z = ${term2 >= 0 ? '+' : ''}${term2.toFixed(1)}`, c2x, cy - boxSize / 2 - 8);
+
+      ctx.fillStyle = '#94a3b8';
+      ctx.font = 'bold 22px sans-serif';
+      ctx.fillText('=', (c2x + c3x) / 2, cy);
+
+      drawPanel(c3x, cy, boxSize, 'cross', angleCross);
+      ctx.fillStyle = '#38bdf8';
+      ctx.font = 'bold 13px sans-serif';
+      ctx.fillText('③ 十字パドル（正味の rot）', c3x, cy - boxSize / 2 - 24);
+      const rotX = dEz_dy - dEy_dz;
+      ctx.font = 'bold 12px "Times New Roman", serif';
+      ctx.fillStyle = rotX > 0.05 ? '#4ade80' : rotX < -0.05 ? '#f87171' : '#38bdf8';
+      ctx.fillText(`(∇ × E)x = ${rotX >= 0 ? '+' : ''}${rotX.toFixed(1)}`, c3x, cy - boxSize / 2 - 8);
+
+      statusPanel.innerHTML = `
+        <div>
+          <strong>① 横棒（y軸方向）：</strong>右側（+y側）を通過する端ほど強い上向き力 <i>E<sub>z</sub></i> を受ける（∂<i>E<sub>z</sub></i>/∂<i>y</i> &gt; 0）ため、水車のように<strong>反時計回り（+x 右ねじ方向）</strong>に回り続けます。
+        </div>
+        <div>
+          <strong>② 縦棒（z軸方向）：</strong>上側（+z側）を通過する端ほど強い右向き力 <i>E<sub>y</sub></i> を受ける（∂<i>E<sub>y</sub></i>/∂<i>z</i> &gt; 0）ため、<strong>時計回り（−x 方向）</strong>に回り続けます。
+        </div>
+      `;
+
+      requestAnimationFrame(render);
+    }
+
+    resize();
+    updateLabels();
+    requestAnimationFrame(render);
+  </script>
+</body>
+</html>
