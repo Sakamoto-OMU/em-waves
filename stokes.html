@@ -1,0 +1,574 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>ストークスの定理：微小セルの線積分（rotの定義）と外周相殺</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Hiragino Sans", "Noto Sans JP", sans-serif;
+      background-color: #0f172a;
+      color: #f8fafc;
+      display: flex;
+      flex-direction: column;
+      height: 100dvh;
+      overflow: hidden;
+    }
+    header {
+      background-color: #1e293b;
+      padding: 10px 16px;
+      border-bottom: 1px solid #334155;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    h1 {
+      font-size: 1rem;
+      font-weight: 600;
+      color: #e2e8f0;
+    }
+    .formula-badge {
+      background: #0f172a;
+      border: 1px solid #38bdf8;
+      color: #38bdf8;
+      padding: 3px 10px;
+      border-radius: 999px;
+      font-size: 0.85rem;
+      font-family: "Times New Roman", serif;
+    }
+    .controls {
+      background-color: #1e293b;
+      padding: 8px 16px;
+      border-bottom: 1px solid #334155;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+      font-size: 0.82rem;
+    }
+    .group {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      background: #0f172a;
+      padding: 4px 10px;
+      border-radius: 6px;
+      border: 1px solid #334155;
+    }
+    button {
+      background-color: #334155;
+      color: #f8fafc;
+      border: none;
+      padding: 5px 10px;
+      border-radius: 4px;
+      font-size: 0.8rem;
+      cursor: pointer;
+    }
+    button:hover { background-color: #475569; }
+    button.active {
+      background-color: #0284c7;
+      font-weight: bold;
+    }
+    input[type="range"] {
+      width: 90px;
+      accent-color: #38bdf8;
+    }
+    .val-label {
+      font-weight: bold;
+      color: #38bdf8;
+      min-width: 38px;
+      text-align: center;
+    }
+    label {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      cursor: pointer;
+    }
+    input[type="checkbox"] {
+      accent-color: #38bdf8;
+      width: 15px;
+      height: 15px;
+    }
+    #canvas-container {
+      flex: 1;
+      position: relative;
+      width: 100%;
+      height: 100%;
+      touch-action: none;
+    }
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+    .status-panel {
+      position: absolute;
+      bottom: 12px;
+      left: 14px;
+      right: 14px;
+      background: rgba(15, 23, 42, 0.92);
+      border: 1px solid #475569;
+      border-radius: 8px;
+      padding: 10px 14px;
+      font-size: 0.82rem;
+      line-height: 1.55;
+      pointer-events: none;
+    }
+    .c-pos { color: #4ade80; font-weight: bold; }
+    .c-zero { color: #38bdf8; font-weight: bold; }
+    .c-outer { color: #facc15; font-weight: bold; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>ストークスの定理：微小セルの線積分（rot E の定義）と内部相殺</h1>
+    <div class="formula-badge">∬<sub>S</sub> (∇ × E) · dS = ∑ (∇ × E)<sub>x</sub> ΔS = ∮<sub>C</sub> E · dl</div>
+  </header>
+
+  <div class="controls">
+    <div class="group">
+      <span>電場の種類:</span>
+      <button id="field-vortex" class="active" onclick="setFieldType('vortex')">① 渦電界・誘導電界 (rot E ≠ 0)</button>
+      <button id="field-electro" onclick="setFieldType('electro')">② 点電荷の静電場 (rot E = 0)</button>
+    </div>
+
+    <div class="group">
+      <span>面 S の分割数 (N×N):</span>
+      <input type="range" id="grid-slider" min="1" max="5" step="1" value="3" oninput="updateGrid(this.value)" />
+      <span class="val-label" id="grid-val">3 × 3</span>
+    </div>
+
+    <div class="group">
+      <label><input type="checkbox" id="show-cancel" checked onchange="draw()" />内部共有辺の相殺を表示</label>
+    </div>
+  </div>
+
+  <div id="canvas-container">
+    <canvas id="simCanvas"></canvas>
+    <div class="status-panel" id="status-panel"></div>
+  </div>
+
+  <script>
+    const canvas = document.getElementById('simCanvas');
+    const ctx = canvas.getContext('2d');
+    const container = document.getElementById('canvas-container');
+    const statusPanel = document.getElementById('status-panel');
+
+    let gridN = 3;
+    let fieldType = 'vortex'; // 'vortex' | 'electro'
+    let region = { x: 0, y: 0, halfSize: 120 };
+    let isDragging = false;
+    let dragOffset = { x: 0, y: 0 };
+
+    function resize() {
+      const dpr = window.devicePixelRatio || 1;
+      const rect = container.getBoundingClientRect();
+      canvas.width = rect.width * dpr;
+      canvas.height = rect.height * dpr;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      if (region.x === 0 && region.y === 0) {
+        region.x = rect.width * 0.28;
+        region.y = rect.height * 0.45;
+      }
+      draw();
+    }
+    window.addEventListener('resize', resize);
+
+    function updateGrid(val) {
+      gridN = parseInt(val, 10);
+      document.getElementById('grid-val').textContent = `${gridN} × ${gridN}`;
+      draw();
+    }
+
+    function setFieldType(type) {
+      fieldType = type;
+      document.getElementById('field-vortex').className = type === 'vortex' ? 'active' : '';
+      document.getElementById('field-electro').className = type === 'electro' ? 'active' : '';
+
+      const w = container.clientWidth;
+      const h = container.clientHeight;
+      if (type === 'electro') {
+        region.x = w * 0.34;
+        region.y = h * 0.45;
+      } else {
+        region.x = w * 0.28;
+        region.y = h * 0.45;
+      }
+      draw();
+    }
+
+    // 左半分エリアの基準中心 (sourceX, sourceY) に対する電場 E = (Ey, Ez) を返す
+    // ※yz平面（横軸 y:右向き, 縦軸 z:上向き）として表示
+    function getField(px, py, sourceX, sourceY) {
+      const scale = 130;
+      const y = (px - sourceX) / scale;
+      const z = -(py - sourceY) / scale; // 上向き正
+
+      if (fieldType === 'vortex') {
+        // 渦電界: E_y = -z, E_z = y -> (rot E)_x = dEz/dy - dEy/dz = 1 - (-1) = +2
+        return { Ey: -z * 1.15, Ez: y * 1.15 };
+      } else {
+        // 点電荷の静電場: E = k * (y, z) / r^2
+        const r2 = y * y + z * z;
+        const r = Math.sqrt(r2);
+        const minR = 0.14;
+        if (r < minR) {
+          return { Ey: (y / (minR * minR)) * 0.7, Ez: (z / (minR * minR)) * 0.7 };
+        }
+        return { Ey: (y / r2) * 0.7, Ez: (z / r2) * 0.7 };
+      }
+    }
+
+    function drawArrow(x1, y1, x2, y2, color, lineWidth = 1.8, headSize = 6) {
+      const dx = x2 - x1;
+      const dy = y2 - y1;
+      const len = Math.hypot(dx, dy);
+      if (len < 2) return;
+      const angle = Math.atan2(dy, dx);
+
+      ctx.strokeStyle = color;
+      ctx.fillStyle = color;
+      ctx.lineWidth = lineWidth;
+
+      ctx.beginPath();
+      ctx.moveTo(x1, y1);
+      ctx.lineTo(x2, y2);
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.moveTo(x2, y2);
+      ctx.lineTo(x2 - headSize * Math.cos(angle - Math.PI / 5), y2 - headSize * Math.sin(angle - Math.PI / 5));
+      ctx.lineTo(x2 - headSize * Math.cos(angle + Math.PI / 5), y2 - headSize * Math.sin(angle + Math.PI / 5));
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    function segmentLineIntegral(x1, y1, x2, y2, sourceX, sourceY, subSteps = 24) {
+      let sum = 0;
+      const dx = (x2 - x1) / subSteps;
+      const dy = (y2 - y1) / subSteps;
+      const dly = dx / 130;
+      const dlz = -dy / 130;
+      for (let i = 0; i < subSteps; i++) {
+        const mx = x1 + dx * (i + 0.5);
+        const my = y1 + dy * (i + 0.5);
+        const f = getField(mx, my, sourceX, sourceY);
+        sum += f.Ey * dly + f.Ez * dlz;
+      }
+      return sum;
+    }
+
+    function draw() {
+      const w = container.clientWidth;
+      const h = container.clientHeight;
+      ctx.clearRect(0, 0, w, h);
+
+      const splitX = w * 0.54;
+      const topPad = 42;
+      const botPad = 105;
+      const availH = Math.max(220, h - topPad - botPad);
+      const areaCenterY = topPad + availH * 0.48;
+
+      // 左エリア（マクロ領域）の基準中心
+      const leftCenterX = splitX * 0.5;
+      const sourceX = fieldType === 'electro' ? splitX * 0.34 : leftCenterX;
+      const sourceY = areaCenterY;
+
+      // 領域境界の仕切り線
+      ctx.strokeStyle = '#334155';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(splitX, 12);
+      ctx.lineTo(splitX, h - botPad);
+      ctx.stroke();
+
+      // =========================================================
+      // 左側：マクロ領域 S の分割と内部共有辺の相殺
+      // =========================================================
+      ctx.fillStyle = '#e2e8f0';
+      ctx.font = 'bold 13px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('【マクロ全体】面 S の分割と内部辺の相殺', leftCenterX, 24);
+
+      // 背景ベクトル場（左エリアのみ）
+      const step = 38;
+      for (let gx = 24; gx < splitX - 20; gx += step) {
+        for (let gy = 40; gy < h - botPad - 12; gy += step) {
+          if (fieldType === 'electro' && Math.hypot(gx - sourceX, gy - sourceY) < 20) continue;
+          const f = getField(gx, gy, sourceX, sourceY);
+          const mag = Math.hypot(f.Ey, f.Ez);
+          if (mag < 0.02) continue;
+          const drawLen = Math.min(20, mag * 12);
+          const ang = Math.atan2(-f.Ez, f.Ey);
+          drawArrow(gx, gy, gx + drawLen * Math.cos(ang), gy + drawLen * Math.sin(ang), 'rgba(56, 189, 248, 0.3)', 1.2, 4);
+        }
+      }
+
+      // ソース（点電荷 または ∂B/∂t）
+      if (fieldType === 'electro') {
+        ctx.beginPath();
+        ctx.arc(sourceX, sourceY, 13, 0, Math.PI * 2);
+        ctx.fillStyle = '#ef4444';
+        ctx.fill();
+        ctx.strokeStyle = '#fff';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+        ctx.fillStyle = '#fff';
+        ctx.font = 'bold 11px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('+q', sourceX, sourceY);
+      } else {
+        ctx.beginPath();
+        ctx.arc(sourceX, sourceY, 14, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(168, 85, 247, 0.25)';
+        ctx.fill();
+        ctx.strokeStyle = '#c084fc';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+        ctx.fillStyle = '#e9d5ff';
+        ctx.font = 'bold 13px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('⊗', sourceX, sourceY);
+      }
+
+      // 積分枠の位置制限（左エリア内）
+      const hs = Math.min(region.halfSize, splitX * 0.34, availH * 0.38);
+      region.halfSize = hs;
+      region.x = Math.max(hs + 20, Math.min(splitX - hs - 20, region.x));
+      region.y = Math.max(42 + hs, Math.min(h - botPad - hs - 14, region.y));
+
+      const left = region.x - hs;
+      const top = region.y - hs;
+      const size = hs * 2;
+      const cellSize = size / gridN;
+
+      ctx.fillStyle = 'rgba(250, 204, 21, 0.06)';
+      ctx.fillRect(left, top, size, size);
+
+      const showCancel = document.getElementById('show-cancel').checked;
+      // ズーム対象セル（中央付近のセルを選択）
+      const targetRow = Math.floor(gridN / 2);
+      const targetCol = Math.floor(gridN / 2);
+      let zoomCellData = null;
+      let totalSurfaceCurl = 0;
+
+      for (let row = 0; row < gridN; row++) {
+        for (let col = 0; col < gridN; col++) {
+          const cx0 = left + col * cellSize;
+          const cy0 = top + row * cellSize;
+          const cx1 = cx0 + cellSize;
+          const cy1 = cy0 + cellSize;
+
+          const botVal = segmentLineIntegral(cx0, cy1, cx1, cy1, sourceX, sourceY, 16);
+          const rightVal = segmentLineIntegral(cx1, cy1, cx1, cy0, sourceX, sourceY, 16);
+          const topVal = segmentLineIntegral(cx1, cy0, cx0, cy0, sourceX, sourceY, 16);
+          const leftVal = segmentLineIntegral(cx0, cy0, cx0, cy1, sourceX, sourceY, 16);
+          const cellCirc = botVal + rightVal + topVal + leftVal;
+          totalSurfaceCurl += cellCirc;
+
+          if (row === targetRow && col === targetCol) {
+            zoomCellData = { cx0, cy0, cx1, cy1, botVal, rightVal, topVal, leftVal, cellCirc };
+          }
+
+          ctx.strokeStyle = 'rgba(148, 163, 184, 0.38)';
+          ctx.lineWidth = 1;
+          ctx.strokeRect(cx0, cy0, cellSize, cellSize);
+
+          // 内部共有辺の相殺矢印ペア
+          if (showCancel && gridN > 1) {
+            const inset = Math.min(5, cellSize * 0.12);
+            const arrowSpan = cellSize * 0.46;
+            const midX = (cx0 + cx1) / 2;
+            const midY = (cy0 + cy1) / 2;
+
+            if (col < gridN - 1) {
+              drawArrow(cx1 - inset, midY + arrowSpan / 2, cx1 - inset, midY - arrowSpan / 2, 'rgba(248, 113, 113, 0.6)', 1.4, 4.5);
+            }
+            if (col > 0) {
+              drawArrow(cx0 + inset, midY - arrowSpan / 2, cx0 + inset, midY + arrowSpan / 2, 'rgba(96, 165, 250, 0.6)', 1.4, 4.5);
+            }
+            if (row > 0) {
+              drawArrow(midX + arrowSpan / 2, cy0 + inset, midX - arrowSpan / 2, cy0 + inset, 'rgba(248, 113, 113, 0.6)', 1.4, 4.5);
+            }
+            if (row < gridN - 1) {
+              drawArrow(midX - arrowSpan / 2, cy1 - inset, midX + arrowSpan / 2, cy1 - inset, 'rgba(96, 165, 250, 0.6)', 1.4, 4.5);
+            }
+          }
+        }
+      }
+
+      // 外周 C の描画
+      ctx.strokeStyle = '#facc15';
+      ctx.lineWidth = 2.5;
+      ctx.strokeRect(left, top, size, size);
+
+      for (let k = 0; k < gridN; k++) {
+        const s0 = k * cellSize;
+        const s1 = (k + 1) * cellSize;
+        const sm = (s0 + s1) / 2;
+        const aLen = cellSize * 0.42;
+
+        drawArrow(left + sm - aLen / 2, top + size, left + sm + aLen / 2, top + size, '#facc15', 2.4, 6.5);
+        drawArrow(left + size, top + sm + aLen / 2, left + size, top + sm - aLen / 2, '#facc15', 2.4, 6.5);
+        drawArrow(left + sm + aLen / 2, top, left + sm - aLen / 2, top, '#facc15', 2.4, 6.5);
+        drawArrow(left, top + sm - aLen / 2, left, top + sm + aLen / 2, '#facc15', 2.4, 6.5);
+      }
+
+      // ズーム対象セル（1マス）を緑色の枠で強調
+      if (zoomCellData) {
+        ctx.strokeStyle = '#4ade80';
+        ctx.lineWidth = 2.6;
+        ctx.strokeRect(zoomCellData.cx0, zoomCellData.cy0, cellSize, cellSize);
+      }
+
+      // =========================================================
+      // 右側：ミクロ1マス（Δy × Δz）の拡大図と rot の微分導出
+      // =========================================================
+      const rightAreaW = w - splitX;
+      const rightCenterX = splitX + rightAreaW * 0.5;
+
+      ctx.fillStyle = '#4ade80';
+      ctx.font = 'bold 13px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'alphabetic';
+      ctx.fillText('【ミクロ拡大】緑枠1マス（Δy × Δz）の4辺線積分', rightCenterX, 24);
+
+      const boxZoom = Math.min(rightAreaW * 0.44, availH * 0.46, 165);
+      const zx = rightCenterX;
+      const zy = topPad + availH * 0.36;
+      const zHalf = boxZoom / 2;
+
+      // 拡大セル背景
+      ctx.fillStyle = 'rgba(74, 222, 128, 0.08)';
+      ctx.fillRect(zx - zHalf, zy - zHalf, boxZoom, boxZoom);
+      ctx.strokeStyle = '#4ade80';
+      ctx.lineWidth = 2.4;
+      ctx.strokeRect(zx - zHalf, zy - zHalf, boxZoom, boxZoom);
+
+      // 4辺の反時計回り矢印
+      const zSpan = boxZoom * 0.55;
+      drawArrow(zx - zSpan / 2, zy + zHalf, zx + zSpan / 2, zy + zHalf, '#facc15', 2.4, 7); // 下辺
+      drawArrow(zx + zHalf, zy + zSpan / 2, zx + zHalf, zy - zSpan / 2, '#facc15', 2.4, 7); // 右辺
+      drawArrow(zx + zSpan / 2, zy - zHalf, zx - zSpan / 2, zy - zHalf, '#facc15', 2.4, 7); // 上辺
+      drawArrow(zx - zHalf, zy - zSpan / 2, zx - zHalf, zy + zSpan / 2, '#facc15', 2.4, 7); // 左辺
+
+      // 拡大セル内の回転表示
+      ctx.fillStyle = '#4ade80';
+      ctx.font = 'bold 12px "Times New Roman", serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('(∇ × E)x ΔyΔz', zx, zy);
+
+      // 4辺の微小区間式ラベル
+      if (zoomCellData) {
+        const fmt = (v) => (Math.abs(v) < 0.0005 ? '0.000' : (v > 0 ? `+${v.toFixed(3)}` : v.toFixed(3)));
+        ctx.font = '11px sans-serif';
+
+        // 右辺: +Ez(y+Δy)Δz
+        ctx.textAlign = 'left';
+        ctx.fillStyle = '#cbd5e1';
+        ctx.fillText(`右辺: +Ez(y+Δy)Δz`, zx + zHalf + 8, zy - 7);
+        ctx.fillStyle = '#4ade80';
+        ctx.fillText(`= ${fmt(zoomCellData.rightVal)}`, zx + zHalf + 8, zy + 8);
+
+        // 左辺: -Ez(y)Δz
+        ctx.textAlign = 'right';
+        ctx.fillStyle = '#cbd5e1';
+        ctx.fillText(`左辺: −Ez(y)Δz`, zx - zHalf - 8, zy - 7);
+        ctx.fillStyle = '#f87171';
+        ctx.fillText(`= ${fmt(zoomCellData.leftVal)}`, zx - zHalf - 8, zy + 8);
+
+        // 上辺: -Ey(z+Δz)Δy
+        ctx.textAlign = 'center';
+        ctx.fillStyle = '#cbd5e1';
+        ctx.fillText(`上辺: −Ey(z+Δz)Δy = ${fmt(zoomCellData.topVal)}`, zx, zy - zHalf - 12);
+
+        // 下辺: +Ey(z)Δy
+        ctx.fillText(`下辺: +Ey(z)Δy = ${fmt(zoomCellData.botVal)}`, zx, zy + zHalf + 14);
+
+        // 4辺の合計式（微分形との一致）
+        const sumY = zoomCellData.rightVal + zoomCellData.leftVal; // ≈ (∂Ez/∂y) ΔyΔz
+        const sumZ = zoomCellData.topVal + zoomCellData.botVal;   // ≈ (-∂Ey/∂z) ΔyΔz
+        const boxInfoY = zy + zHalf + 34;
+
+        ctx.fillStyle = 'rgba(30, 41, 59, 0.85)';
+        const cardW = Math.min(rightAreaW - 28, 370);
+        ctx.fillRect(zx - cardW / 2, boxInfoY, cardW, 66);
+        ctx.strokeStyle = '#475569';
+        ctx.lineWidth = 1;
+        ctx.strokeRect(zx - cardW / 2, boxInfoY, cardW, 66);
+
+        ctx.fillStyle = '#e2e8f0';
+        ctx.font = '11.5px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(`左右の差 (∂Ez/∂y)ΔS = ${fmt(sumY)} ／ 上下の差 (−∂Ey/∂z)ΔS = ${fmt(sumZ)}`, zx, boxInfoY + 18);
+        ctx.fillStyle = '#38bdf8';
+        ctx.font = 'bold 12px sans-serif';
+        ctx.fillText(`1マスの4辺合計 ＝ (∂Ez/∂y − ∂Ey/∂z)ΔS ＝ ${fmt(zoomCellData.cellCirc)}`, zx, boxInfoY + 38);
+        ctx.fillStyle = '#facc15';
+        ctx.fillText(`全 ${gridN * gridN} マス合計 ＝ 外周 C の線積分 ＝ ${totalSurfaceCurl.toFixed(3)}`, zx, boxInfoY + 56);
+      }
+
+      // 下部ステータス解説
+      statusPanel.innerHTML = `
+        <div>
+          <strong>① なぜ (∇×E)<sub>x</sub> の面積積分になるのか：</strong>微小区間（Δy × Δz）の4辺を反時計回りに線積分すると、向かい合う辺の差から <strong>(∂E<sub>z</sub>/∂y − ∂E<sub>y</sub>/∂z)ΔyΔz ＝ (∇×E)<sub>x</sub> ΔS</strong> がそのまま現れます（右図）。
+        </div>
+        <div>
+          <strong>② なぜ外周 C だけ残るのか：</strong>すべてのマスを同じ反時計回りに回るため、隣り合うマスの境目（共有辺）では<strong>同じ場所で「行き（赤）」と「帰り（青）」の線積分がペアで打ち消し合いゼロ</strong>になり、外周 C だけが残ります。
+        </div>
+      `;
+    }
+
+    function getPos(e) {
+      const rect = canvas.getBoundingClientRect();
+      const cx = e.touches ? e.touches[0].clientX : e.clientX;
+      const cy = e.touches ? e.touches[0].clientY : e.clientY;
+      return { x: cx - rect.left, y: cy - rect.top };
+    }
+
+    function onDown(e) {
+      const pos = getPos(e);
+      if (Math.abs(pos.x - region.x) <= region.halfSize + 12 && Math.abs(pos.y - region.y) <= region.halfSize + 12) {
+        isDragging = true;
+        dragOffset = { x: pos.x - region.x, y: pos.y - region.y };
+      }
+    }
+
+    function onMove(e) {
+      if (!isDragging) return;
+      e.preventDefault();
+      const pos = getPos(e);
+      region.x = pos.x - dragOffset.x;
+      region.y = pos.y - dragOffset.y;
+      draw();
+    }
+
+    function onUp() {
+      isDragging = false;
+    }
+
+    canvas.addEventListener('mousedown', onDown);
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+
+    canvas.addEventListener('touchstart', onDown, { passive: false });
+    window.addEventListener('touchmove', onMove, { passive: false });
+    window.addEventListener('touchend', onUp);
+
+    resize();
+  </script>
+</body>
+</html>
